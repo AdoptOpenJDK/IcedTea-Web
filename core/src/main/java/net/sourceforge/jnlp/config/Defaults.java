@@ -365,6 +365,11 @@ public class Defaults {
                     ValidatorFactory.createBooleanValidator()
             ),
             Setting.createDefault(
+                    ConfigurationConstants.KEY_ENABLE_LOGGING_OF_JNLP_FILE_CONTENT,
+                    String.valueOf(false),
+                    ValidatorFactory.createBooleanValidator()
+            ),
+            Setting.createDefault(
                     ConfigurationConstants.KEY_ENABLE_LOGGING_TOFILE,
                     String.valueOf(false),
                     ValidatorFactory.createBooleanValidator()
@@ -477,7 +482,7 @@ public class Defaults {
             Setting.createDefault(
                     ConfigurationConstants.KEY_PARALLEL_RESOURCE_DOWNLOAD_COUNT,
                     //Based on https://docs.pushtechnology.com/cloud/latest/manual/html/designguide/solution/support/connection_limitations.html
-                    String.valueOf(6),
+                    String.valueOf(ConfigurationConstants.DEFAULT_PARALLEL_RESOURCE_DOWNLOAD_COUNT),
                     ValidatorFactory.createRangedIntegerValidator(1, 24)
             ),
 
@@ -565,6 +570,18 @@ public class Defaults {
                     ConfigurationConstants.KEY_JVM_ARGS_WHITELIST,
                     null,
                     null
+            ),
+
+            Setting.createDefault(
+                    ConfigurationConstants.KEY_HTTPCONNECTION_CONNECT_TIMEOUT,
+                    String.valueOf(10000),
+                    ValidatorFactory.createRangedIntegerValidator(0, Integer.MAX_VALUE)
+            ),
+
+            Setting.createDefault(
+                    ConfigurationConstants.KEY_HTTPCONNECTION_READ_TIMEOUT,
+                    String.valueOf(10000),
+                    ValidatorFactory.createRangedIntegerValidator(0, Integer.MAX_VALUE)
             )
     );
 

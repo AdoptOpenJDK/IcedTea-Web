@@ -25,7 +25,6 @@ import net.sourceforge.jnlp.config.DeploymentConfiguration;
 import net.sourceforge.jnlp.config.PathsAndFiles;
 
 import java.io.File;
-import java.net.MalformedURLException;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.URL;
@@ -33,7 +32,6 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.security.AllPermission;
 import java.security.CodeSource;
-import java.security.NoSuchAlgorithmException;
 import java.security.Permission;
 import java.security.PermissionCollection;
 import java.security.Permissions;
@@ -228,20 +226,25 @@ public class JNLPPolicy extends Policy {
      * @return a policy based on the configuration set by the user
      */
     private Policy getPolicyFromUrl(String policyLocation) {
+        LOG.debug("Begin getPolicyFromUrl({})", policyLocation);
         Policy policy = null;
         if (policyLocation != null) {
             try {
                 final URI policyUri;
                 if (policyLocation.startsWith("file://")) {
-                    policyUri = new URL(policyLocation).toURI();
+                    final String encoded = policyLocation.replaceAll(" ", "%20");
+                    policyUri = new URL(encoded).toURI();
                 } else {
                     policyUri = new URI(policyLocation.replace("\\", "/"));
                 }
+                LOG.debug("Start Policy.getInstance({})", policyUri.toString());
                 policy = getInstance("JavaPolicy", new URIParameter(policyUri));
-            } catch (IllegalArgumentException | NoSuchAlgorithmException | URISyntaxException  | MalformedURLException e) {
-                LOG.error("Failed to get policy from url " + policyLocation, e);
+                LOG.debug("End Policy.getInstance({})", policyUri.toString());
+            } catch (Exception e) {
+                LOG.error("Error while loading the policy from URL " + policyLocation, e);
             }
         }
+        LOG.debug("End getPolicyFromUrl()");
         return policy;
     }
 

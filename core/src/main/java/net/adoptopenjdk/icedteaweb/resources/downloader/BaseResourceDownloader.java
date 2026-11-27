@@ -9,10 +9,10 @@ import net.adoptopenjdk.icedteaweb.io.IOUtils;
 import net.adoptopenjdk.icedteaweb.jnlp.version.VersionId;
 import net.adoptopenjdk.icedteaweb.logging.Logger;
 import net.adoptopenjdk.icedteaweb.logging.LoggerFactory;
-import net.adoptopenjdk.icedteaweb.resources.CachedDaemonThreadPoolProvider;
 import net.adoptopenjdk.icedteaweb.resources.Resource;
 import net.adoptopenjdk.icedteaweb.resources.cache.Cache;
 import net.adoptopenjdk.icedteaweb.resources.cache.DownloadInfo;
+import net.sourceforge.jnlp.config.ConfigurationConstants;
 import net.sourceforge.jnlp.runtime.JNLPRuntime;
 import net.sourceforge.jnlp.util.UrlUtils;
 
@@ -33,6 +33,7 @@ import java.util.concurrent.Future;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
+import static net.adoptopenjdk.icedteaweb.resources.DaemonThreadPoolProvider.globalFixedThreadPool;
 import static net.adoptopenjdk.icedteaweb.resources.JnlpDownloadProtocolConstants.ACCEPT_ENCODING_HEADER;
 import static net.adoptopenjdk.icedteaweb.resources.JnlpDownloadProtocolConstants.CONTENT_ENCODING_HEADER;
 import static net.adoptopenjdk.icedteaweb.resources.JnlpDownloadProtocolConstants.CONTENT_TYPE_HEADER;
@@ -41,8 +42,8 @@ import static net.adoptopenjdk.icedteaweb.resources.JnlpDownloadProtocolConstant
 import static net.adoptopenjdk.icedteaweb.resources.JnlpDownloadProtocolConstants.LAST_MODIFIED_HEADER;
 import static net.adoptopenjdk.icedteaweb.resources.JnlpDownloadProtocolConstants.PACK_200_OR_GZIP;
 import static net.adoptopenjdk.icedteaweb.resources.JnlpDownloadProtocolConstants.VERSION_ID_HEADER;
-import static net.adoptopenjdk.icedteaweb.resources.Resource.Status.DOWNLOADED;
-import static net.adoptopenjdk.icedteaweb.resources.Resource.Status.ERROR;
+import static net.adoptopenjdk.icedteaweb.resources.ResourceStatus.DOWNLOADED;
+import static net.adoptopenjdk.icedteaweb.resources.ResourceStatus.ERROR;
 
 /**
  * Base class for resource downloader.
@@ -72,11 +73,32 @@ abstract class BaseResourceDownloader implements ResourceDownloader {
                 .map(Optional::get)
                 .findFirst()
                 .orElseGet(() -> {
-                    LOG.error("could not download resource {} from any of theses urls {}", resource, downloadUrls);
+                    LOG.error("could not download resource {} from any of theses urls {} {}", resource, downloadUrls, exceptionMessage());
                     resource.setStatus(ERROR);
                     checkForProxyError();
                     return resource;
                 });
+    }
+
+    private String exceptionMessage() {
+        return downLoadExceptions.stream()
+                .findFirst()
+                .map(this::exceptionMessage)
+                .map(s -> "caused by" + s)
+                .orElse("");
+    }
+
+    private String exceptionMessage(final Exception e) {
+        Throwable throwable = e;
+        final List<Throwable> list = new ArrayList<>();
+        while (throwable != null && !list.contains(throwable)) {
+            list.add(throwable);
+            throwable = throwable.getCause();
+        }
+
+        return list.stream()
+                .map(t -> t.getClass().getSimpleName() + ": " + t.getMessage())
+                .collect(Collectors.joining(" caused by "));
     }
 
     private void checkForProxyError() {
@@ -97,12 +119,13 @@ abstract class BaseResourceDownloader implements ResourceDownloader {
             } catch (IOException e) {
                 throw new RuntimeException("Error while downloading " + url, e);
             }
-        }, CachedDaemonThreadPoolProvider.getThreadPool());
+        }, globalFixedThreadPool());
     }
 
     private Resource tryDownloading(final URL downloadFrom) throws IOException {
+        DownloadDetails downloadDetails = null;
         try (final CloseableConnection connection = getDownloadConnection(downloadFrom)) {
-            final DownloadDetails downloadDetails = getDownloadDetails(connection);
+            downloadDetails = getDownloadDetails(connection);
 
             if (downloadDetails.contentType != null && downloadDetails.contentType.startsWith(ERROR_MIME_TYPE)) {
                 final String serverResponse = StreamUtils.readStreamAsString(downloadDetails.inputStream);
@@ -116,7 +139,11 @@ abstract class BaseResourceDownloader implements ResourceDownloader {
             resource.setTransferred(bytesTransferred);
             return resource;
         } catch (Exception ex) {
-            LOG.debug("Exception while downloading resource {} from {} - {}", resource, downloadFrom, ex.getMessage());
+            if (downloadDetails != null) {
+                LOG.debug("Marking as corrupted {}", resource);
+                Cache.invalidateExistingCacheFile(resource.getLocation(), getVersion(downloadDetails.downloadFrom, downloadDetails.version));
+            }
+            LOG.debug("Exception while downloading resource {} from {} - message: {} cause: {} ", resource, downloadFrom, ex.getMessage(), ex.getCause());
             throw ex;
         }
     }
@@ -124,7 +151,20 @@ abstract class BaseResourceDownloader implements ResourceDownloader {
     private CloseableConnection getDownloadConnection(final URL location) throws IOException {
         final Map<String, String> requestProperties = new HashMap<>();
         requestProperties.put(ACCEPT_ENCODING_HEADER, PACK_200_OR_GZIP);
-        return ConnectionFactory.openConnection(location, HttpMethod.GET, requestProperties);
+        return ConnectionFactory.openConnection(location, HttpMethod.GET, requestProperties, getTimeoutValue(ConfigurationConstants.KEY_HTTPCONNECTION_CONNECT_TIMEOUT), getTimeoutValue(ConfigurationConstants.KEY_HTTPCONNECTION_READ_TIMEOUT));
+    }
+
+    private int getTimeoutValue(final String key) {
+        int timeout = 0;
+        final String value = JNLPRuntime.getConfiguration().getProperty(key);
+        if (value != null && !value.trim().isEmpty()) {
+            try {
+                timeout = Integer.parseInt(value);
+            } catch (NumberFormatException e) {
+                LOG.error("Could not parse {} with value '{}' - reason {}", key, value, e.getMessage());
+            }
+        }
+        return timeout;
     }
 
     private long tryDownloading(final DownloadDetails downloadDetails) throws IOException {
@@ -136,18 +176,28 @@ abstract class BaseResourceDownloader implements ResourceDownloader {
             resource.setLocalFile(cacheFile);
             return cacheFile.length();
         } else {
-            final CountingInputStream countingInputStream = new CountingInputStream(downloadDetails.inputStream);
+            final CountingInputStream countingInputStream = downloadDetails.inputStream;
 
-            final StreamUnpacker compressionUpacker = StreamUnpacker.getCompressionUnpacker(downloadDetails);
-            final InputStream unpackedStream = compressionUpacker.unpack(countingInputStream);
+            final StreamUnpacker compressionUnpacker = StreamUnpacker.getCompressionUnpacker(downloadDetails);
+            final InputStream unpackedStream = compressionUnpacker.unpack(countingInputStream);
 
             final StreamUnpacker contentUnpacker = StreamUnpacker.getContentUnpacker(downloadDetails, resourceHref);
             final InputStream unpackedContent = contentUnpacker.unpack(unpackedStream);
 
             final DownloadInfo downloadInfo = new DownloadInfo(resourceHref, version, downloadDetails.lastModified);
             final File cacheFile = Cache.addToCache(downloadInfo, unpackedContent);
+
+            final long expectedBytes = downloadDetails.totalSize;
+            final long actualBytes = countingInputStream.numBytesRead();
+
+            if (expectedBytes > 0 && expectedBytes > actualBytes) {
+                cacheFile.delete();
+                LOG.debug("Deleted Corrupt File {}", cacheFile.getName());
+                throw new IOException(String.format("Did read %d bytes from server but expected %d", actualBytes, expectedBytes));
+            }
+
             resource.setLocalFile(cacheFile);
-            return countingInputStream.numBytesRead();
+            return actualBytes;
         }
     }
 
@@ -163,7 +213,7 @@ abstract class BaseResourceDownloader implements ResourceDownloader {
             final String contentType = connection.getHeaderField(CONTENT_TYPE_HEADER);
             final String contentEncoding = connection.getHeaderField(CONTENT_ENCODING_HEADER);
             final long totalSize = connection.getContentLength();
-            final InputStream inputStream = new NotifyingInputStream(connection.getInputStream(), totalSize, resource::setTransferred);
+            final NotifyingInputStream inputStream = new NotifyingInputStream(connection.getInputStream(), totalSize, resource::setTransferred);
 
             if (!String.valueOf(connection.getResponseCode()).startsWith("2")) {
                 throw new IllegalStateException("Request returned " + connection.getResponseCode() + " for URL " + connection.getURL());
@@ -197,7 +247,7 @@ abstract class BaseResourceDownloader implements ResourceDownloader {
         final String version = headerMap.get(VERSION_ID_HEADER);
         final String contentType = headerMap.get(CONTENT_TYPE_HEADER);
         final String contentEncoding = headerMap.get(CONTENT_ENCODING_HEADER);
-        final InputStream inputStream = new ByteArrayInputStream(body);
+        final CountingInputStream inputStream = new CountingInputStream(new ByteArrayInputStream(body));
 
         return new DownloadDetails(url, inputStream, contentType, contentEncoding, version, lastModified, body.length);
     }
@@ -251,6 +301,6 @@ abstract class BaseResourceDownloader implements ResourceDownloader {
     void invalidateExistingEntryInCache(VersionId version) {
         final URL location = resource.getLocation();
         LOG.debug("Invalidating resource in cache: {} / {}", location, version);
-        Cache.replaceExistingCacheFile(location, version);
+        Cache.invalidateExistingCacheFile(location, version);
     }
 }

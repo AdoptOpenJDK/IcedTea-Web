@@ -132,6 +132,7 @@ public interface ConfigurationConstants {
     String KEY_SECURITY_PROMPT_USER_FOR_JNLP = "deployment.security.sandbox.jnlp.enhanced";
 
     String KEY_PARALLEL_RESOURCE_DOWNLOAD_COUNT = "deployment.cache.parallelDownloadCount";
+    int DEFAULT_PARALLEL_RESOURCE_DOWNLOAD_COUNT = 6;
 
     /**
      * Boolean. Only install the custom authenticator if true
@@ -190,6 +191,8 @@ public interface ConfigurationConstants {
     String KEY_ENABLE_DEBUG_LOGGING = "deployment.log"; //same as verbose or ICEDTEAPLUGIN_DEBUG=true
 
     String KEY_ENABLE_LOGGING_HEADERS = "deployment.log.headers"; //will add header OutputContorll.getHeader To all messages
+
+    String KEY_ENABLE_LOGGING_OF_JNLP_FILE_CONTENT = "deployment.log.jnlpFileContent";
 
     String KEY_ENABLE_LOGGING_TOFILE = "deployment.log.file";
 
@@ -269,7 +272,8 @@ public interface ConfigurationConstants {
 
     String VV_POSSIBLE_BROWSER_VALUES = "VVPossibleBrowserValues";
     String ICEDTEA_SO = "IcedTeaPlugin.so";
-    String CACHE_INDEX_FILE_NAME = "recently_used";
+    String CACHE_INDEX_FILE_NAME = "recently_used.cache";
+    String OLD_CACHE_INDEX_FILE_NAME = "recently_used";
     String WINDIR = "WINDIR";
     String SECURITY_WORD = "security";
     String DEPLOYMENT_SUBDIR_DIR = "icedtea-web";
@@ -293,4 +297,10 @@ public interface ConfigurationConstants {
      */
     String KEY_SECURITY_SERVER_WHITELIST = "deployment.security.whitelist";
     String KEY_JVM_ARGS_WHITELIST = "deployment.jvm.arguments.whitelist";
+
+    /*
+     * HTTP Connection properties
+     */
+    String KEY_HTTPCONNECTION_CONNECT_TIMEOUT = "deployment.connection.connectTimeout";
+    String KEY_HTTPCONNECTION_READ_TIMEOUT = "deployment.connection.readTimeout";
 }

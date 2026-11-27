@@ -1,4 +1,4 @@
-/* 
+/*
 Copyright (C) 2012 Red Hat, Inc.
 
 This file is part of IcedTea.

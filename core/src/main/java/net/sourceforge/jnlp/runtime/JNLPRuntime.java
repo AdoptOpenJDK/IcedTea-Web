@@ -211,6 +211,7 @@ public class JNLPRuntime {
      * @throws IllegalStateException if the runtime was previously initialized
      */
     public static void initialize() throws IllegalStateException {
+        LOG.debug("Begin JNLPRuntime.initialize()");
         checkInitialized();
 
         try {
@@ -250,6 +251,7 @@ public class JNLPRuntime {
         doMainAppContextHacks();
 
         securityDialogMessageHandler = startSecurityThreads();
+        LOG.debug("Started Security Thread");
 
         // wire in custom authenticator for SSL connections
         try {
@@ -269,8 +271,10 @@ public class JNLPRuntime {
 
         // plug in a custom authenticator and proxy selector
         Authenticator.setDefault(new JNLPAuthenticator());
+        LOG.debug("Start Proxy Selector");
         ProxySelector proxySelector = getExtensionPoint().createProxySelector(getConfiguration());
         ProxySelector.setDefault(proxySelector);
+        LOG.debug("Finished Proxy Selector");
 
         // Restrict access to netx classes
         Security.setProperty("package.access",
@@ -279,7 +283,7 @@ public class JNLPRuntime {
         URLJarFile.setCallBack(CachedJarFileCallback.getInstance());
 
         initialized = true;
-
+        LOG.debug("End JNLPRuntime.initialize()");
     }
 
     /**
@@ -771,12 +775,14 @@ public class JNLPRuntime {
             return;
         }
         try {
+            LOG.debug("Releasing shared lock on {}", PathsAndFiles.MAIN_LOCK.getFile().getAbsolutePath());
             fileLock.release();
+            LOG.debug("Closing channel");
             fileLock.channel().close();
             fileLock = null;
-            LOG.debug("Release shared lock on {}", PathsAndFiles.MAIN_LOCK.getFullPath());
-        } catch (IOException e) {
-            LOG.error(IcedTeaWebConstants.DEFAULT_ERROR_MESSAGE, e);
+            LOG.debug("Releasing done");
+        } catch (Exception e) {
+            LOG.error("Exception while releasing file lock in ", e);
         }
     }
 

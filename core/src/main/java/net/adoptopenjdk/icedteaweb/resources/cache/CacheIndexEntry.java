@@ -9,64 +9,57 @@ import java.util.Objects;
 /**
  * ...
  */
-class LeastRecentlyUsedCacheEntry implements Comparable<LeastRecentlyUsedCacheEntry> {
+class CacheIndexEntry implements Comparable<CacheIndexEntry> {
     private final String id;
     private final long lastAccessed;
-    private final boolean markedForDeletion;
 
-    private final URL resourceHref;
-    private final VersionId version;
+    private final CacheKey key;
 
-    LeastRecentlyUsedCacheEntry(String id, long lastAccessed, URL resourceHref, VersionId version) {
+    CacheIndexEntry(String id, long lastAccessed, CacheKey key) {
         this.id = id;
         this.lastAccessed = lastAccessed;
-        this.markedForDeletion = false;
-        this.resourceHref = resourceHref;
-        this.version = version;
-    }
-
-    LeastRecentlyUsedCacheEntry(String id, URL resourceHref, VersionId version) {
-        this.id = id;
-        this.lastAccessed = 0;
-        this.markedForDeletion = true;
-        this.resourceHref = resourceHref;
-        this.version = version;
+        this.key = key;
     }
 
     String getId() {
         return id;
     }
 
+    CacheKey getCacheKey() {
+        return key;
+    }
+
     URL getResourceHref() {
-        return resourceHref;
+        return key.getLocation();
     }
 
     VersionId getVersion() {
-        return version;
+        return key.getVersion();
     }
 
     String getProtocol() {
-        return resourceHref.getProtocol();
+        return key.getLocation().getProtocol();
     }
 
     String getDomain() {
-        return resourceHref.getHost();
+        return key.getLocation().getHost();
     }
 
-    boolean isMarkedForDeletion() {
-        return markedForDeletion;
+    long getLastAccessed() {
+        return lastAccessed;
     }
 
     boolean matches(URL resource) {
-        return this.resourceHref.equals(resource);
+        return key.getLocation().equals(resource);
     }
 
-    boolean matches(URL resource, VersionId versionId) {
-        return matches(resource) && Objects.equals(versionId, version);
+    boolean matches(CacheKey key) {
+        return this.key.equals(key);
     }
 
     boolean matches(URL resource, VersionString versionString) {
         if (matches(resource)) {
+            final VersionId version = key.getVersion();
             if (versionString == null && version == null) {
                 return true;
             }
@@ -78,7 +71,7 @@ class LeastRecentlyUsedCacheEntry implements Comparable<LeastRecentlyUsedCacheEn
     }
 
     @Override
-    public int compareTo(LeastRecentlyUsedCacheEntry o) {
+    public int compareTo(CacheIndexEntry o) {
         // this will sort in least recently used order
         return Long.compare(o.lastAccessed, this.lastAccessed);
     }
@@ -87,7 +80,7 @@ class LeastRecentlyUsedCacheEntry implements Comparable<LeastRecentlyUsedCacheEn
     public boolean equals(Object o) {
         if (this == o) return true;
         if (o == null || getClass() != o.getClass()) return false;
-        LeastRecentlyUsedCacheEntry entry = (LeastRecentlyUsedCacheEntry) o;
+        CacheIndexEntry entry = (CacheIndexEntry) o;
         return id.equals(entry.id);
     }
 

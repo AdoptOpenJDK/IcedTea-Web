@@ -16,8 +16,8 @@
 package net.sourceforge.jnlp.util;
 
 import mslinks.ShellLink;
-import net.adoptopenjdk.icedteaweb.IcedTeaWebConstants;
 import net.adoptopenjdk.icedteaweb.LazyLoaded;
+import net.adoptopenjdk.icedteaweb.StringUtils;
 import net.adoptopenjdk.icedteaweb.io.FileUtils;
 import net.adoptopenjdk.icedteaweb.io.IOUtils;
 import net.adoptopenjdk.icedteaweb.jvm.JvmUtils;
@@ -26,6 +26,7 @@ import net.adoptopenjdk.icedteaweb.logging.LoggerFactory;
 import net.adoptopenjdk.icedteaweb.ui.swing.dialogresults.ShortcutResult;
 import net.sourceforge.jnlp.JNLPFile;
 
+import javax.swing.filechooser.FileSystemView;
 import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.IOException;
@@ -36,8 +37,6 @@ import java.nio.charset.MalformedInputException;
 import java.nio.file.Files;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
-
-import javax.swing.filechooser.FileSystemView;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static net.adoptopenjdk.icedteaweb.IcedTeaWebConstants.DOUBLE_QUOTE;
@@ -90,6 +89,7 @@ public class WindowsDesktopEntry implements GenericDesktopEntry {
             sl.setIconLocation(iconLocation.get());
         }
         final String path = getDesktopLnkPath();
+        LOG.debug("Desktop Link Path : {}", path);
         sl.saveTo(path);
         // write shortcut path to list
         manageShortcutList(path);
@@ -122,7 +122,7 @@ public class WindowsDesktopEntry implements GenericDesktopEntry {
         try {
             pathSuffix = file.getInformation().getShortcut().getMenu().getSubMenu();
         } catch (NullPointerException npe) {
-            LOG.error(IcedTeaWebConstants.DEFAULT_ERROR_MESSAGE, npe);
+            LOG.error("Dereferencing null while extracting suffix ", npe);
             pathSuffix = null;
         }
         if (pathSuffix == null) {
@@ -209,34 +209,39 @@ public class WindowsDesktopEntry implements GenericDesktopEntry {
         return DOUBLE_QUOTE + url.toExternalForm() + DOUBLE_QUOTE;
     }
 
-    private final static String desktopPath() {
-        final char QUOT = '"';
+    private static String desktopPath() {
+        final String QUOTE = "\"";
         final String registryEntry = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Shell Folders";
         final String desktopProperty = "Desktop";
+        final String typeName = "REG_SZ"; // type of value of Desktop property
+        // Code Page Id for utf8. See https://docs.microsoft.com/en-us/windows/win32/intl/code-page-identifiers?redirectedfrom=MSDN
+        final String utf8PageCode = "65001";
 
-        final ProcessBuilder pb = new ProcessBuilder("reg", "query", QUOT + registryEntry + QUOT, "/v",
-                QUOT + desktopProperty + QUOT);
-
+        final ProcessBuilder pb = new ProcessBuilder(
+                "cmd.exe", "/c", "chcp", utf8PageCode, "&&",
+                "reg", "query", QUOTE + registryEntry + QUOTE, "/v", QUOTE + desktopProperty + QUOTE);
+        pb.redirectErrorStream(true);
         try {
             final Process p = pb.start();
             p.waitFor(5, TimeUnit.SECONDS);
-            if (p.exitValue() == 0) {
-                try (final InputStream is = p.getInputStream()) {
-                    final String output = IOUtils.readContentAsUtf8String(is);
-                    if (output != null) {
-                        final String typeName = "REG_SZ";
+            try (final InputStream is = p.getInputStream()) {
+                final String output = IOUtils.readContentAsUtf8String(is);
+                if (p.exitValue() == 0) {
+                    if (!StringUtils.isBlank(output)) {
                         final int typeIndex = output.indexOf(typeName);
                         if (typeIndex != -1) {
                             final String desktopPath = output.substring(typeIndex + typeName.length());
-                            if (desktopPath != null) {
+                            if (!StringUtils.isBlank(desktopPath)) {
                                 return desktopPath.trim();
                             }
                         }
                     }
+                } else {
+                    LOG.debug("Error in Desktop Path Reg Query : {} ", output);
                 }
             }
         } catch (final Exception e) {
-            LOG.warn("Could not retrieve path to client desktop folder from registry", e);
+            LOG.debug("Could not retrieve path to client desktop folder from registry : {}", e);
         }
         return FileSystemView.getFileSystemView().getHomeDirectory().getAbsolutePath();
     }

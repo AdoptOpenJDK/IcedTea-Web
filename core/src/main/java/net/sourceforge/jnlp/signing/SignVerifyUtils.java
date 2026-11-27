@@ -32,8 +32,6 @@ import java.util.jar.JarEntry;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
-import static java.time.temporal.ChronoUnit.MONTHS;
-
 public class SignVerifyUtils {
 
     private static final Logger LOG = LoggerFactory.getLogger(SignVerifyUtils.class);
@@ -63,7 +61,7 @@ public class SignVerifyUtils {
     static CertificatesFullySigningTheJar determineCertificatesFullySigningThe(final File file) {
         Assert.requireNonNull(file, "file");
 
-        try (final JarFile jarFile = new JarFile(file, true)) {
+        try (final JarFile jarFile = new JarFile(file)) {
             final List<JarEntry> entries = new ArrayList<>();
             final byte[] buffer = new byte[8192];
 
@@ -141,7 +139,7 @@ public class SignVerifyUtils {
         }
         if (now.isAfter(notAfter)) {
             certInfo.setHasExpiredCert();
-        } else if (now.plus(6, MONTHS).isAfter(notAfter)) {
+        } else if (now.plusMonths(6).isAfter(notAfter)) {
             certInfo.setHasExpiringCert();
         }
     }

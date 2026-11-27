@@ -17,8 +17,8 @@
 package net.adoptopenjdk.icedteaweb.classloader;
 
 import net.adoptopenjdk.icedteaweb.JavaSystemProperties;
-import net.adoptopenjdk.icedteaweb.io.FileUtils;
 import net.adoptopenjdk.icedteaweb.io.IOUtils;
+import net.sourceforge.jnlp.util.RestrictedFileUtils;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -30,9 +30,6 @@ import java.util.UUID;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 import java.util.stream.Stream;
-
-import static net.sourceforge.jnlp.cache.NativeLibraryStorage.NATIVE_LIB_EXT_DYLIB;
-import static net.sourceforge.jnlp.cache.NativeLibraryStorage.NATIVE_LIB_EXT_JNILIB;
 
 /**
  * Handles loading and access of native code loading through a JNLP application.
@@ -92,7 +89,7 @@ import static net.sourceforge.jnlp.cache.NativeLibraryStorage.NATIVE_LIB_EXT_JNI
                 throw new RuntimeException("Native file with given name " + entry.getName() + " already exists.");
             }
             if (!outFile.isFile()) {
-                FileUtils.createRestrictedFile(outFile);
+                RestrictedFileUtils.createRestrictedFile(outFile);
                 outFile.deleteOnExit();
             }
             try (final FileOutputStream out = new FileOutputStream(outFile)) {
@@ -121,7 +118,7 @@ import static net.sourceforge.jnlp.cache.NativeLibraryStorage.NATIVE_LIB_EXT_JNI
 
         final File nativeDir = new File(parent, "itw-native-" + UUID.randomUUID().toString());
         try {
-            FileUtils.createRestrictedDirectory(nativeDir);
+            RestrictedFileUtils.createRestrictedDirectory(nativeDir);
             nativeDir.deleteOnExit();
             return nativeDir;
         } catch (IOException e) {

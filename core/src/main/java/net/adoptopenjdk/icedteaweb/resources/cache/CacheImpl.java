@@ -33,6 +33,7 @@ statement from your version.
 */
 package net.adoptopenjdk.icedteaweb.resources.cache;
 
+import net.adoptopenjdk.icedteaweb.client.controlpanel.CacheIdInfo;
 import net.adoptopenjdk.icedteaweb.io.FileUtils;
 import net.adoptopenjdk.icedteaweb.io.IOUtils;
 import net.adoptopenjdk.icedteaweb.jnlp.version.VersionId;
@@ -66,8 +67,10 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import static java.util.Comparator.comparing;
@@ -80,52 +83,71 @@ import static net.adoptopenjdk.icedteaweb.i18n.Translator.R;
  * multiple jvm instances. The LRU information is stored as a properties file in the
  * root of the file cache directory.
  */
-class LeastRecentlyUsedCache {
+class CacheImpl {
 
-    private static final Logger LOG = LoggerFactory.getLogger(LeastRecentlyUsedCache.class);
+    private static final Logger LOG = LoggerFactory.getLogger(CacheImpl.class);
 
-    static LeastRecentlyUsedCache getInstance() {
+    static CacheImpl getInstance() {
         return CacheHolder.INSTANCE;
     }
 
-    private final LeastRecentlyUsedCacheIndexHolder cacheIndex;
+    private final CacheIndexHolder cacheIndex;
     private final InfrastructureFileDescriptor rootCacheDir;
 
     /**
      * @param recentlyUsed file to be used as recently_used file
      * @param cacheDir     dir with cache
      */
-    private LeastRecentlyUsedCache(final InfrastructureFileDescriptor recentlyUsed, final InfrastructureFileDescriptor cacheDir) {
-        this.cacheIndex = new LeastRecentlyUsedCacheIndexHolder(recentlyUsed);
+    private CacheImpl(final InfrastructureFileDescriptor recentlyUsed, final InfrastructureFileDescriptor cacheDir) {
+        this.cacheIndex = new CacheIndexHolder(recentlyUsed);
         this.rootCacheDir = cacheDir;
     }
 
-    File getOrCreateCacheFile(URL resourceHref, VersionId version) {
-        final LeastRecentlyUsedCacheEntry entry = cacheIndex.getSynchronized(idx ->
-                getOrCreateCacheEntry(idx, resourceHref, version)
+    File getCacheFile(CacheKey key) {
+        final CacheIndexEntry entry = cacheIndex.getSynchronized(idx ->
+                getCacheEntry(idx, key)
         );
+
+        if (!getInfoFile(entry).isCached()) {
+            throw new RuntimeException("Accessing incomplete file " + key);
+        }
+
         return getCacheFile(entry);
     }
 
-    private LeastRecentlyUsedCacheEntry getOrCreateCacheEntry(LeastRecentlyUsedCacheIndex idx, URL resourceHref, VersionId version) {
-        return idx.findAndMarkAsAccessed(resourceHref, version)
-                .orElseGet(() -> createNewInfoFileAndIndexEntry(idx, resourceHref, version));
+    private CacheIndexEntry getCacheEntry(CacheIndex idx, CacheKey key) {
+        return idx.findAndMarkAsAccessed(key)
+                .orElseThrow(() -> new RuntimeException("Could not find entry for " + key));
     }
 
-    File replaceExistingCacheFile(URL resourceHref, VersionId version) {
-        final LeastRecentlyUsedCacheEntry entry = cacheIndex.getSynchronized(idx -> {
-            // Old entry will still exist. (but removed at cleanup)
-            idx.markEntryForDeletion(resourceHref, version);
-            return createNewInfoFileAndIndexEntry(idx, resourceHref, version);
-        });
-        return getCacheFile(entry);
+    File addToCache(DownloadInfo info, InputStream inputStream) throws IOException {
+        final List<IOException> ex = new ArrayList<>();
+
+        final CacheIndexEntry entry = cacheIndex.getSynchronized(idx -> createCacheEntry(idx, info.getCacheKey()));
+
+        final CachedFile infoFile = getInfoFile(entry);
+        final File cacheFile = infoFile.getCacheFile();
+        try {
+            LOG.debug("Downloading file: {} into: {}", info.getCacheKey().getLocation(), cacheFile.getCanonicalPath());
+            try (final OutputStream out = new FileOutputStream(cacheFile)) {
+                IOUtils.copy(inputStream, out);
+            }
+            infoFile.storeInfo(info.getDownloadedAt(), info.getLastModified(), cacheFile.length());
+        } catch (IOException e) {
+            ex.add(e);
+        }
+
+        if (!ex.isEmpty()) {
+            throw ex.get(0);
+        }
+
+        return cacheFile;
     }
 
-    private LeastRecentlyUsedCacheEntry createNewInfoFileAndIndexEntry(LeastRecentlyUsedCacheIndex idx, URL resourceHref, VersionId version) {
+    private CacheIndexEntry createCacheEntry(CacheIndex idx, CacheKey key) {
         final File dir = makeNewCacheDir();
-        final String entryId = entryIdFromCacheDir(dir);
         createInfoFile(dir);
-        return idx.createEntry(resourceHref, version, entryId);
+        return idx.createEntry(key, entryIdFromCacheDir(dir));
     }
 
     private File makeNewCacheDir() {
@@ -147,7 +169,7 @@ class LeastRecentlyUsedCache {
 
     private void createInfoFile(File dir) {
         try {
-            final File infoFile = new File(dir, CacheEntry.INFO_SUFFIX);
+            final File infoFile = new File(dir, CachedFile.INFO_SUFFIX);
             RestrictedFileUtils.createRestrictedFile(infoFile); // Create the info file for marking later.
 
             final String jnlpPath = JNLPRuntime.getJnlpPath(); //get jnlp from args passed
@@ -155,7 +177,7 @@ class LeastRecentlyUsedCache {
                 LOG.info("Not-setting jnlp-path for missing main/jnlp argument");
             } else {
                 final PropertiesFile propertiesFile = new PropertiesFile(infoFile, R("CAutoGen"));
-                propertiesFile.setProperty(CacheEntry.KEY_JNLP_PATH, jnlpPath);
+                propertiesFile.setProperty(CachedFile.KEY_JNLP_PATH, jnlpPath);
                 propertiesFile.store();
             }
         } catch (IOException e) {
@@ -163,123 +185,91 @@ class LeastRecentlyUsedCache {
         }
     }
 
-    File addToCache(DownloadInfo info, InputStream inputStream) throws IOException {
-        final List<IOException> ex = new ArrayList<>();
-
-        final LeastRecentlyUsedCacheEntry entry = cacheIndex.getSynchronized(idx ->
-                getOrCreateCacheEntry(idx, info.getResourceHref(), info.getVersion())
-        );
-
-        final CacheEntry infoFile = getInfoFile(entry);
-        final File cacheFile = infoFile.getCacheFile();
-        try {
-            LOG.debug("Downloading file: {} into: {}", info.getResourceHref(), cacheFile.getCanonicalPath());
-            try (final OutputStream out = new FileOutputStream(cacheFile)) {
-                IOUtils.copy(inputStream, out);
-            }
-            infoFile.storeInfo(info.getDownloadedAt(), info.getLastModified(), cacheFile.length());
-        } catch (IOException e) {
-            ex.add(e);
-        }
-
-        if (!ex.isEmpty()) {
-            throw ex.get(0);
-        }
-
-        return cacheFile;
-    }
-
-    Optional<CacheEntry> getResourceInfo(URL resourceHref, VersionId version) {
-        return cacheIndex.getSynchronized(idx -> idx.find(resourceHref, version))
-                .map(this::getInfoFile);
+    Optional<CachedFile> getResourceInfo(CacheKey key) {
+        return cacheIndex.getSynchronized(idx -> idx.findEntry(key))
+                .map(this::getInfoFile)
+                .filter(CachedFile::isCached);
     }
 
     /**
      * Returns whether there is a version of the URL contents in the cache.
      *
-     * @param resourceHref the resourceHref {@link URL}
-     * @param version      the versions to check for
+     * @param key the key of the cache entry
      * @return whether the cache contains the version
      * @throws IllegalArgumentException if the resourceHref is not cacheable
      */
-    boolean isCached(URL resourceHref, VersionId version) {
-        final boolean isCached = getResourceInfo(resourceHref, version)
-                .map(CacheEntry::isCached)
-                .orElse(false);
-        LOG.info("isCached: {} - (v: {}) = {}", resourceHref, version, isCached);
+    boolean isCached(CacheKey key) {
+        final boolean isCached = getResourceInfo(key).isPresent();
+        LOG.info("isCached: {} = {}", key, isCached);
         return isCached;
     }
 
     /**
      * Returns whether there is a version of the URL contents in the cache and it is up to date.
      *
-     * @param resourceHref the resourceHref {@link URL}
-     * @param version      the versions to check for
+     * @param key          the key of the cache entry
      * @param lastModified time in millis since epoch of last modification
      * @return whether the cache contains the version
      * @throws IllegalArgumentException if the resourceHref is not cacheable
      */
-    boolean isUpToDate(URL resourceHref, VersionId version, long lastModified) {
-        final Boolean isUpToDate = cacheIndex.getSynchronized(idx -> idx.findAndMarkAsAccessed(resourceHref, version))
-                .map(e -> getInfoFile(e).isCurrent(lastModified))
+    boolean isUpToDate(CacheKey key, long lastModified) {
+        final Boolean isUpToDate = getResourceInfo(key)
+                .map(cachedFile -> cachedFile.isCurrent(lastModified))
                 .orElse(false);
-        LOG.info("isUpToDate: {} - (v: {}) = {}", resourceHref, version, isUpToDate);
+        LOG.info("isUpToDate: {} = {}", key, isUpToDate);
         return isUpToDate;
     }
 
-    Optional<LeastRecentlyUsedCacheEntry> getBestMatchingEntryInCache(final URL resourceHref, final VersionString version) {
-        final Comparator<VersionId> versionIdComparator = version != null ? new VersionIdComparator(version) : VersionId::compareTo;
-        final Comparator<LeastRecentlyUsedCacheEntry> versionComparator = comparing(LeastRecentlyUsedCacheEntry::getVersion, versionIdComparator);
-        return cacheIndex.getSynchronized(idx -> {
-            final Set<LeastRecentlyUsedCacheEntry> allSet = idx.findAll(resourceHref, version);
-            final List<LeastRecentlyUsedCacheEntry> all = new ArrayList<>(allSet);
+    Optional<CacheIndexEntry> getBestMatchingEntryInCache(final URL resourceHref, final VersionString version) {
+        final List<CacheIndexEntry> all = new ArrayList<>(cacheIndex.getSynchronized(idx -> idx.findAllEntries(resourceHref, version)));
+
+        if (all.size() > 1) {
+            final Comparator<VersionId> versionIdComparator = version != null ? new VersionIdComparator(version) : VersionId::compareTo;
+            final Comparator<CacheIndexEntry> versionComparator = comparing(CacheIndexEntry::getVersion, versionIdComparator);
             all.sort(versionComparator);
+        }
 
-            for (final LeastRecentlyUsedCacheEntry entry : all) {
-                if (getInfoFile(entry).isCached()) {
-                    return Optional.of(entry);
-                }
-            }
-
-            return Optional.empty();
-        });
+        return all.stream()
+                .filter(entry -> getInfoFile(entry).isCached())
+                .findFirst();
     }
 
-    List<LeastRecentlyUsedCacheEntry> getAllEntriesInCache(final URL resourceHref) {
-        final Comparator<LeastRecentlyUsedCacheEntry> versionComparator = comparing(LeastRecentlyUsedCacheEntry::getVersion);
-        return cacheIndex.getSynchronized(idx -> {
-            final Set<LeastRecentlyUsedCacheEntry> allSet = idx.findAll(resourceHref);
+    List<CacheIndexEntry> getAllEntriesInCache(final URL resourceHref) {
+        final List<CacheIndexEntry> all = new ArrayList<>(cacheIndex.getSynchronized(idx -> idx.findAllEntries(resourceHref)));
 
-            return allSet.stream()
-                    .filter(entry -> getInfoFile(entry).isCached())
-                    .sorted(versionComparator)
-                    .collect(Collectors.toList());
-        });
+        if (all.size() > 1) {
+            final Comparator<CacheIndexEntry> versionComparator = comparing(CacheIndexEntry::getVersion);
+            all.sort(versionComparator);
+        }
+
+        return all.stream()
+                .filter(entry -> getInfoFile(entry).isCached())
+                .collect(Collectors.toList());
     }
 
-    List<CacheId> getCacheIds(String filter, boolean includeJnlpPath, boolean includeDomain) {
+    List<CacheIdInfo> getCacheIds(String filter, boolean includeJnlpPath, boolean includeDomain) {
         if (!includeJnlpPath && !includeDomain) {
             return Collections.emptyList();
         }
 
-        final List<LeastRecentlyUsedCacheEntry> entries = cacheIndex.getSynchronized(LeastRecentlyUsedCacheIndex::getAllUnDeletedEntries);
+        final List<CacheIndexEntry> entries = cacheIndex.getSynchronized(idx -> idx.getAllEntries());
 
-        final Map<String, CacheId> result = new LinkedHashMap<>();
+        final Map<String, CacheIdInfoImpl> result = new LinkedHashMap<>();
         entries.forEach(entry -> {
-            final CacheFile fileEntry = createPaneObjectArray(entry);
+            final CacheFileInfoImpl fileEntry = createPaneObjectArray(entry);
             if (includeJnlpPath) {
-                final CacheEntry infoFile = getInfoFile(entry);
+                final CachedFile infoFile = getInfoFile(entry);
                 final String jnlpPath = infoFile.getJnlpPath();
                 if (jnlpPath != null && jnlpPath.matches(filter)) {
-                    final CacheId cacheId = result.computeIfAbsent(jnlpPath, CacheId::jnlpPathId);
-                    cacheId.getFiles().add(fileEntry);
+                    final CacheIdInfoImpl cacheId = result.computeIfAbsent(jnlpPath, CacheIdInfoImpl::jnlpPathId);
+                    cacheId.addFileInfo(fileEntry);
                 }
             }
             if (includeDomain) {
                 final String domain = entry.getDomain();
                 if (domain != null && domain.matches(filter)) {
-                    final CacheId cacheId = result.computeIfAbsent(domain, CacheId::domainId);
-                    cacheId.getFiles().add(fileEntry);
+                    final CacheIdInfoImpl cacheId = result.computeIfAbsent(domain, CacheIdInfoImpl::domainId);
+                    cacheId.addFileInfo(fileEntry);
                 }
             }
         });
@@ -287,36 +277,64 @@ class LeastRecentlyUsedCache {
         return new ArrayList<>(result.values());
     }
 
-    private CacheFile createPaneObjectArray(LeastRecentlyUsedCacheEntry entry) {
-        final CacheEntry infoFile = getInfoFile(entry);
-        return new CacheFile(infoFile, entry);
+    private CacheFileInfoImpl createPaneObjectArray(CacheIndexEntry entry) {
+        final CachedFile infoFile = getInfoFile(entry);
+        return new CacheFileInfoImpl(infoFile, entry);
     }
 
-    void deleteFromCache(URL resourceHref, VersionId version) {
-        cacheIndex.runSynchronized(idx -> idx
-                .find(resourceHref, version)
-                .ifPresent(entry -> deleteFromCache(idx, entry)));
+    void invalidateExistingCacheFile(final CacheKey key) {
+        cacheIndex.runSynchronized(idx -> idx.removeEntry(key));
+    }
+
+    void deleteFromCache(CacheKey key) {
+        final Optional<CacheIndexEntry> removedEntry = cacheIndex.getSynchronized(idx -> {
+                    final Optional<CacheIndexEntry> entryToRemove = idx.findEntry(key);
+                    entryToRemove.ifPresent(idx::removeEntry);
+                    return entryToRemove;
+                }
+        );
+
+        removedEntry.ifPresent(this::deleteFilesFromCache);
     }
 
     void deleteFromCache(URL resourceHref, VersionString version) {
-        cacheIndex.runSynchronized(idx -> idx
-                .findAll(resourceHref, version)
-                .forEach(entry -> deleteFromCache(idx, entry)));
+        final Set<CacheIndexEntry> removedEntries = cacheIndex.getSynchronized(idx -> {
+            final Set<CacheIndexEntry> entriesToRemove = idx.findAllEntries(resourceHref, version);
+            entriesToRemove.forEach(idx::removeEntry);
+            return entriesToRemove;
+        });
+
+        removedEntries.forEach(this::deleteFilesFromCache);
     }
 
-    void deleteFromCache(String cacheId) {
-        cacheIndex.runSynchronized(idx -> {
-            final List<LeastRecentlyUsedCacheEntry> allEntries = idx.getAllUnDeletedEntries();
-            allEntries.stream()
-                    .filter(entry -> cacheId.equals(entry.getDomain()) || cacheId.equals(getInfoFile(entry).getJnlpPath()))
-                    .forEach(entry -> deleteFromCache(idx, entry));
+    void deleteFromCache(CacheIdInfo cacheId) {
+        final String idToDelete = cacheId.getId();
+        final Function<CacheIndexEntry, String> idExtractor = createExtractor(cacheId.getType());
+
+        final List<CacheIndexEntry> removedEntries = cacheIndex.getSynchronized(idx -> {
+            final List<CacheIndexEntry> entriesToRemove = idx.getAllEntries().stream()
+                    .filter(entry -> Objects.equals(idToDelete, idExtractor.apply(entry)))
+                    .collect(Collectors.toList());
+
+            entriesToRemove.forEach(idx::removeEntry);
+            return entriesToRemove;
         });
-        if (OsUtil.isWindows()) {
-            WindowsShortcutManager.removeWindowsShortcuts(cacheId.toLowerCase());
+
+        removedEntries.forEach(this::deleteFilesFromCache);
+    }
+
+    private Function<CacheIndexEntry, String> createExtractor(CacheIdInfo.CacheIdType idType) {
+        switch (idType) {
+            case DOMAIN:
+                return CacheIndexEntry::getDomain;
+            case JNLP_PATH:
+                return e -> getInfoFile(e).getJnlpPath();
+            default:
+                throw new IllegalStateException("Unknown CacheIdType: " + idType);
         }
     }
 
-    private void deleteFromCache(LeastRecentlyUsedCacheIndex idx, LeastRecentlyUsedCacheEntry entry) {
+    private void deleteFilesFromCache(CacheIndexEntry entry) {
         final File cacheFile = getCacheFile(entry);
         final File directory = cacheFile.getParentFile();
 
@@ -324,13 +342,11 @@ class LeastRecentlyUsedCache {
             LOG.info("Deleting cache file: {}", cacheFile.getAbsolutePath());
             FileUtils.recursiveDelete(cacheFile, directory);
 
-            LOG.info("Deleting cached directory: {}", directory.getAbsolutePath());
+            LOG.info("Deleting cache directory: {}", directory.getAbsolutePath());
             FileUtils.recursiveDelete(directory, directory);
         } catch (IOException e) {
-            LOG.error("Failed to delete '{}'. continue..." + directory.getAbsolutePath());
+            LOG.error("Failed to delete '{}'. continue...", directory.getAbsolutePath());
         }
-
-        idx.removeEntry(entry.getResourceHref(), entry.getVersion());
     }
 
     /**
@@ -394,50 +410,49 @@ class LeastRecentlyUsedCache {
      * This will remove all old cache items.
      */
     void cleanCache() {
+        LOG.debug("preparing to cleanup the cache");
+
         if (cannotClearCache()) {
             return;
         }
 
+        LOG.debug("cleanup cache");
         final File[] levelOneDirs = rootCacheDir.getFile().listFiles(File::isDirectory);
         if (isNullOrEmpty(levelOneDirs)) {
             LOG.debug("found no folders in the cache dir - clear cache index");
-            cacheIndex.runSynchronized(LeastRecentlyUsedCacheIndex::clear);
+            cacheIndex.runSynchronized(CacheIndex::clear);
         } else {
             LOG.debug("start cleaning the cache");
             final Set<String> entryIdsFromFileSystem = collectAllEntryIdsFromFileSystem(levelOneDirs);
             final Set<String> entryIdsFromIndex = new HashSet<>();
             cacheIndex.runSynchronized(idx -> {
+                idx.requestCompression();
 
                 final long maxSize = getMaxSizeInBytes();
                 long curSize = 0;
 
-                final List<LeastRecentlyUsedCacheEntry> toRemoveFromIndex = new ArrayList<>();
-                for (LeastRecentlyUsedCacheEntry entry : idx.getAllEntries()) {
+                final List<CacheIndexEntry> toRemoveFromIndex = new ArrayList<>();
+                for (CacheIndexEntry entry : idx.getAllEntries()) {
                     entryIdsFromIndex.add(entry.getId());
 
-                    final CacheEntry infoFile = getInfoFile(entry);
+                    final CachedFile infoFile = getInfoFile(entry);
                     final File cacheFile = infoFile.getCacheFile();
                     final File directory = cacheFile.getParentFile();
 
-                    if (!infoFile.exists()) {
+                    if (!infoFile.isFile()) {
                         LOG.debug("missing info file for {}", entry.getResourceHref());
                         toRemoveFromIndex.add(entry);
                         deleteDir(directory);
                         continue;
                     }
 
-                    if (entry.isMarkedForDeletion()) {
-                        LOG.debug("marked for deletion {}", entry.getResourceHref());
-                        toRemoveFromIndex.add(entry);
-                        deleteDir(directory);
-                        continue;
-                    }
                     if (!cacheFile.isFile()) {
                         LOG.debug("missing cache file {}", entry.getResourceHref());
                         toRemoveFromIndex.add(entry);
                         deleteDir(directory);
                         continue;
                     }
+
                     final long size = cacheFile.length();
                     if (maxSize >= 0 && curSize + size > maxSize) {
                         LOG.debug("Current cache size is {} - file {} has size {} and would exceed max cache size {}",
@@ -450,7 +465,7 @@ class LeastRecentlyUsedCache {
                     final File[] cacheDirFiles = directory.listFiles();
                     if (!isNullOrEmpty(cacheDirFiles)) {
                         for (File file : cacheDirFiles) {
-                            if (!file.equals(cacheFile) && !file.getName().equals(CacheEntry.INFO_SUFFIX)) {
+                            if (!file.equals(cacheFile) && !file.getName().equals(CachedFile.INFO_SUFFIX)) {
                                 LOG.debug("found unknown file {}", file);
                                 deleteDir(file);
                             }
@@ -492,7 +507,7 @@ class LeastRecentlyUsedCache {
             if (levelTwoDirs != null) {
                 for (File levelTwoDir : levelTwoDirs) {
                     final String entryId = entryIdFromCacheDir(levelTwoDir);
-                    if (new File(levelTwoDir, CacheEntry.INFO_SUFFIX).isFile()) {
+                    if (new File(levelTwoDir, CachedFile.INFO_SUFFIX).isFile()) {
                         entryIds.add(entryId);
                     }
                 }
@@ -507,32 +522,30 @@ class LeastRecentlyUsedCache {
             final String maxSizePropertyValue = JNLPRuntime.getConfiguration().getProperty(ConfigurationConstants.KEY_CACHE_MAX_SIZE);
             final long maxSizeInMegaBytes = Long.parseLong(maxSizePropertyValue);
             return maxSizeInMegaBytes << 20; // Convert from megabyte to byte (Negative values will be considered unlimited.)
-        } catch (NumberFormatException ignored) {
+        } catch (NumberFormatException | NullPointerException ignored) {
             return -1;
         }
     }
 
     // Helpers
 
-    private File getCacheFile(LeastRecentlyUsedCacheEntry entry) {
-        final String[] idParts = entry.getId().split("-");
+    private File getCacheFile(CacheIndexEntry entry) {
         final String cacheFilName = getCacheFileName(entry.getResourceHref());
-        return new File(String.join("/", rootCacheDir.getFullPath(), idParts[0], idParts[1], cacheFilName));
+        return new File(cacheDirFromEntryId(entry.getId()), cacheFilName);
     }
 
-    private CacheEntry getInfoFile(LeastRecentlyUsedCacheEntry entry) {
+    private CachedFile getInfoFile(CacheIndexEntry entry) {
         final File cacheFile = getCacheFile(entry);
-        final File infoFile = new File(cacheFile.getParentFile(), CacheEntry.INFO_SUFFIX);
-        return new CacheEntry(entry, cacheFile, infoFile);
+        final File infoFile = new File(cacheFile.getParentFile(), CachedFile.INFO_SUFFIX);
+        return new CachedFile(entry, cacheFile, infoFile);
     }
 
     private String entryIdFromCacheDir(File dir) {
-        return dir.getParentFile().getName() + "-" + dir.getName();
+        return dir.getParentFile().getName() + File.separatorChar + dir.getName();
     }
 
     private File cacheDirFromEntryId(String entryId) {
-        final String[] idParts = entryId.split("-");
-        return new File(String.join("/", rootCacheDir.getFullPath(), idParts[0], idParts[1]));
+        return new File(rootCacheDir.getFullPath(), entryId);
     }
 
     private String getCacheFileName(URL resourceHref) {
@@ -607,7 +620,7 @@ class LeastRecentlyUsedCache {
     }
 
     private static class CacheHolder {
-        private static final LeastRecentlyUsedCache INSTANCE = new LeastRecentlyUsedCache(PathsAndFiles.getRecentlyUsedFile(), PathsAndFiles.CACHE_DIR);
+        private static final CacheImpl INSTANCE = new CacheImpl(PathsAndFiles.getRecentlyUsedFile(), PathsAndFiles.CACHE_DIR);
     }
 
 }

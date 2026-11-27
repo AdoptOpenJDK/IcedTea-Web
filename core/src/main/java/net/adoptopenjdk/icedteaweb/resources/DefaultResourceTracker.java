@@ -21,7 +21,6 @@ import net.adoptopenjdk.icedteaweb.jnlp.version.VersionId;
 import net.adoptopenjdk.icedteaweb.jnlp.version.VersionString;
 import net.adoptopenjdk.icedteaweb.logging.Logger;
 import net.adoptopenjdk.icedteaweb.logging.LoggerFactory;
-import net.adoptopenjdk.icedteaweb.resources.CachedDaemonThreadPoolProvider.DaemonThreadFactory;
 import net.sourceforge.jnlp.DownloadOptions;
 import net.sourceforge.jnlp.cache.CacheUtil;
 import net.sourceforge.jnlp.config.ConfigurationConstants;
@@ -40,12 +39,13 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.stream.Collectors;
 
-import static net.adoptopenjdk.icedteaweb.resources.Resource.Status.ERROR;
-import static net.adoptopenjdk.icedteaweb.resources.Resource.createResource;
+import static net.adoptopenjdk.icedteaweb.resources.DaemonThreadPoolProvider.createFixedDaemonThreadPool;
+import static net.adoptopenjdk.icedteaweb.resources.DaemonThreadPoolProvider.createSingletonDaemonThreadPool;
+import static net.adoptopenjdk.icedteaweb.resources.Resource.createOrGetResource;
+import static net.adoptopenjdk.icedteaweb.resources.ResourceStatus.ERROR;
 import static net.sourceforge.jnlp.util.UrlUtils.FILE_PROTOCOL;
 import static net.sourceforge.jnlp.util.UrlUtils.normalizeUrlQuietly;
 
@@ -158,7 +158,7 @@ public class DefaultResourceTracker implements ResourceTracker {
         LOG.debug("Will add resource at location '{}'", location);
 
         final URL normalizedLocation = normalizeUrlQuietly(location);
-        final Resource resource = createResource(normalizedLocation, version, downloadOptions, updatePolicy);
+        final Resource resource = createOrGetResource(normalizedLocation, version, downloadOptions, updatePolicy);
         LOG.debug("Will add resource '{}'", resource.getSimpleName());
         if (addToResources(resource)) {
             startDownloadingIfPrefetch(resource);
@@ -189,7 +189,7 @@ public class DefaultResourceTracker implements ResourceTracker {
 
     private void startDownloadingIfPrefetch(Resource resource) {
         if (prefetch && !resource.isComplete() && !resource.isBeingProcessed()) {
-            triggerDownloadFor(resource, Executors.newSingleThreadExecutor(new DaemonThreadFactory()));
+            triggerDownloadFor(resource, createSingletonDaemonThreadPool());
         }
     }
 
@@ -251,7 +251,7 @@ public class DefaultResourceTracker implements ResourceTracker {
 
     private static File getCacheFile(final Resource resource) {
         final URL location = resource.getLocation();
-        if (resource.isSet(ERROR)) {
+        if (resource.hasStatus(ERROR)) {
             LOG.debug("Error flag set for resource '{}'. Can not return a local file for the resource", resource.getLocation());
             return null;
         }
@@ -358,7 +358,7 @@ public class DefaultResourceTracker implements ResourceTracker {
 
         final int configuredThreadCount = Integer.parseInt(JNLPRuntime.getConfiguration().getProperty(ConfigurationConstants.KEY_PARALLEL_RESOURCE_DOWNLOAD_COUNT));
         final int threadCount = Math.min(configuredThreadCount, resources.length);
-        final ExecutorService downloadExecutor = Executors.newFixedThreadPool(threadCount, new DaemonThreadFactory());
+        final ExecutorService downloadExecutor = createFixedDaemonThreadPool(threadCount);
         try {
             final List<Future<Resource>> futures = Arrays.stream(resources)
                     .map(r -> triggerDownloadFor(r, downloadExecutor))
@@ -376,7 +376,7 @@ public class DefaultResourceTracker implements ResourceTracker {
     }
 
     private Future<Resource> triggerDownloadFor(Resource resource, final Executor downloadExecutor) {
-        return new ResourceHandler(resource).putIntoCache(downloadExecutor);
+        return ResourceHandler.putIntoCache(resource, downloadExecutor);
     }
 
     public void addDownloadListener(final URL resourceUrl, URL[] allResources, final DownloadServiceListener listener) {

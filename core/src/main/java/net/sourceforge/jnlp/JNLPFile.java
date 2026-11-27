@@ -19,6 +19,7 @@ package net.sourceforge.jnlp;
 
 import net.adoptopenjdk.icedteaweb.JavaSystemProperties;
 import net.adoptopenjdk.icedteaweb.StringUtils;
+import net.adoptopenjdk.icedteaweb.io.IOUtils;
 import net.adoptopenjdk.icedteaweb.jnlp.element.EntryPoint;
 import net.adoptopenjdk.icedteaweb.jnlp.element.application.AppletDesc;
 import net.adoptopenjdk.icedteaweb.jnlp.element.application.ApplicationDesc;
@@ -40,9 +41,11 @@ import net.adoptopenjdk.icedteaweb.xmlparser.ParseException;
 import net.adoptopenjdk.icedteaweb.xmlparser.XMLParser;
 import net.adoptopenjdk.icedteaweb.xmlparser.XmlNode;
 import net.adoptopenjdk.icedteaweb.xmlparser.XmlParserFactory;
+import net.sourceforge.jnlp.runtime.JNLPRuntime;
 import net.sourceforge.jnlp.util.UrlUtils;
 import sun.net.www.protocol.http.HttpURLConnection;
 
+import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.InputStream;
 import java.net.URL;
@@ -58,9 +61,13 @@ import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static java.util.Collections.emptyList;
+import static java.lang.Boolean.parseBoolean;
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.util.stream.Collectors.toList;
 import static net.adoptopenjdk.icedteaweb.JavaSystemPropertiesConstants.HTTP_AGENT;
 import static net.adoptopenjdk.icedteaweb.StringUtils.hasPrefixMatch;
+import static net.sourceforge.jnlp.config.ConfigurationConstants.KEY_ENABLE_LOGGING_OF_JNLP_FILE_CONTENT;
+import static net.sourceforge.jnlp.runtime.JNLPRuntime.getConfiguration;
 import static net.sourceforge.jnlp.util.LocaleUtils.localeMatches;
 
 /**
@@ -622,11 +629,19 @@ public class JNLPFile {
      */
     private void parse(InputStream input, URL location, URL forceCodebase) throws ParseException {
         try {
-            //if (location != null)
-            //  location = new URL(location, "."); // remove filename
+            final String logContent = getConfiguration().getProperty(KEY_ENABLE_LOGGING_OF_JNLP_FILE_CONTENT);
+            final InputStream in;
+            if ("true".equalsIgnoreCase(logContent)) {
+                final byte[] content = IOUtils.readContent(input);
+                LOG.debug("Parsing JNLP file\nlocation: {}\ncodebase: {}\ncontent:\n{}",
+                        location, forceCodebase, new String(content, UTF_8));
+                in = new ByteArrayInputStream(content);
+            } else {
+                in = input;
+            }
 
             final XMLParser xmlParser = XmlParserFactory.getParser(parserSettings.getParserType());
-            final XmlNode root = xmlParser.getRootNode(input);
+            final XmlNode root = xmlParser.getRootNode(in);
             final Parser parser = new Parser(this, location, root, parserSettings, forceCodebase); // true == allow extensions
 
             // JNLP tag information
@@ -693,9 +708,18 @@ public class JNLPFile {
      */
     public DownloadOptions getDownloadOptions() {
         final ResourcesDesc desc = getResources();
-        final boolean usePack = Boolean.parseBoolean(desc.getPropertiesMap().get("jnlp.packEnabled"));
-        final boolean useVersion = Boolean.parseBoolean(desc.getPropertiesMap().get("jnlp.versionEnabled"));
+        final boolean usePack = parseBoolean(desc.getPropertiesMap().get("jnlp.packEnabled")) && packIsSupportedByCurrentJvm();
+        final boolean useVersion = parseBoolean(desc.getPropertiesMap().get("jnlp.versionEnabled"));
         return new DownloadOptions(usePack, useVersion);
+    }
+
+    private boolean packIsSupportedByCurrentJvm() {
+        try {
+            final Class<?> c = ClassLoader.getSystemClassLoader().loadClass("java.util.jar.Pack200");
+            return  c != null;
+        } catch (Exception | Error e) {
+            return false;
+        }
     }
 
     /**
@@ -733,11 +757,13 @@ public class JNLPFile {
     }
 
     public String getShortcutName() {
-        String basicTitle = getInformation().getTitle();
+        String shortcutName;
+        final String basicTitle = getInformation().getTitle();
         if (StringUtils.isBlank(basicTitle)) {
-            return createShortcutNameFromLocation().replaceAll("\\.jnlp$", "");
+            shortcutName = createShortcutNameFromLocation().replaceAll("\\.jnlp$", "");
         } else {
-            return basicTitle;
+            shortcutName = basicTitle;
         }
+        return shortcutName + JNLPRuntime.getExtensionPoint().uniqueShortcutSuffix(this);
     }
 }

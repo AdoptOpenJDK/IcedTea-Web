@@ -17,12 +17,12 @@ package net.adoptopenjdk.icedteaweb.userdecision;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
-import net.adoptopenjdk.icedteaweb.io.FileUtils;
 import net.adoptopenjdk.icedteaweb.io.IOUtils;
 import net.adoptopenjdk.icedteaweb.lockingfile.LockableFile;
 import net.adoptopenjdk.icedteaweb.logging.Logger;
 import net.adoptopenjdk.icedteaweb.logging.LoggerFactory;
 import net.sourceforge.jnlp.JNLPFile;
+import net.sourceforge.jnlp.util.RestrictedFileUtils;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -64,7 +64,7 @@ public class UserDecisionsFileStore implements UserDecisions {
 
         if (!store.isFile()) {
             try {
-                FileUtils.createRestrictedFile(store);
+                RestrictedFileUtils.createRestrictedFile(store);
             } catch (IOException ex) {
                 throw new RuntimeException("Could not create user decisions file store", ex);
             }

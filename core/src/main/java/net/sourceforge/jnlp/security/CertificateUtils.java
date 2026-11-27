@@ -34,10 +34,10 @@ statement from your version.
 
 package net.sourceforge.jnlp.security;
 
-import net.adoptopenjdk.icedteaweb.io.FileUtils;
 import net.adoptopenjdk.icedteaweb.io.IOUtils;
 import net.adoptopenjdk.icedteaweb.logging.Logger;
 import net.adoptopenjdk.icedteaweb.logging.LoggerFactory;
+import net.sourceforge.jnlp.util.RestrictedFileUtils;
 
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
@@ -228,7 +228,7 @@ public class CertificateUtils {
             addToKeyStore(certificate, ks);
             keyStoreFile = KeyStores.getKeyStoreLocation(KeyStores.Level.USER, KeyStores.Type.CERTS).getFile();
             if (!keyStoreFile.isFile()) {
-                FileUtils.createRestrictedFile(keyStoreFile);
+                RestrictedFileUtils.createRestrictedFile(keyStoreFile);
             }
             SecurityUtil.storeKeyStore(ks, keyStoreFile);
             LOG.debug("Certificate is now permanently trusted.");
