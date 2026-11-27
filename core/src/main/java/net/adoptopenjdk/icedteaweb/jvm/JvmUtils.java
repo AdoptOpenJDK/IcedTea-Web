@@ -1,20 +1,20 @@
 package net.adoptopenjdk.icedteaweb.jvm;
 
+import net.adoptopenjdk.icedteaweb.xmlparser.ParseException;
 import net.sourceforge.jnlp.runtime.JNLPRuntime;
 
 import java.io.File;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 
+import static java.lang.Character.isWhitespace;
 import static java.util.Arrays.asList;
+import static java.util.Collections.emptyList;
 import static java.util.Collections.unmodifiableList;
 import static java.util.Collections.unmodifiableSet;
 import static net.adoptopenjdk.icedteaweb.IcedTeaWebConstants.JAVAWS;
@@ -30,7 +30,9 @@ public class JvmUtils {
     private static final Set<String> VALID_SECURE_PROPERTIES = unmodifiableSet(new HashSet<>(asList(getValidSecureProperties())));
     private static final String WHITESPACE_REGEX = "\\s+";
     private static final String KEY_VALUE_SEPARATOR = "=";
-    private static List<String> configJvmArgs = null;
+    private static final char QUOTES = '"';
+
+    private static Set<String> configJvmArgsWhitelist = null;
 
     /**
      * Check that the VM args are valid and safe.
@@ -85,7 +87,7 @@ public class JvmUtils {
         return false;
     }
 
-    private static boolean isValidStartingJavaModulesArgument(final String argument) {
+    public static boolean isValidStartingJavaModulesArgument(final String argument) {
         for (String validStartingArgument : VALID_STARTING_JAVA_MODULES_ARGUMENTS) {
             if (argument.startsWith(validStartingArgument)) {
                 return true;
@@ -106,17 +108,18 @@ public class JvmUtils {
         return VALID_SECURE_PROPERTIES.contains(argument);
     }
 
-    private static  List<String> getConfigJvmArgs() {
-        if (configJvmArgs == null) {
-            configJvmArgs = unmodifiableList(JNLPRuntime.getConfiguration().getPropertyAsList(KEY_JVM_ARGS_WHITELIST));
+    private static Set<String> getConfigJvmArgsWhitelist() {
+        if (configJvmArgsWhitelist == null) {
+            final List<String> whitelist = JNLPRuntime.getConfiguration().getPropertyAsList(KEY_JVM_ARGS_WHITELIST);
+            configJvmArgsWhitelist = unmodifiableSet(new HashSet<>(whitelist));
         }
-        return configJvmArgs;
+        return configJvmArgsWhitelist;
     }
 
     // Arguments that are specified in deployment.jvm.arguments.whitelist in deployment.config
     private static boolean isValidConfigArgument(final String argument) {
         final String[] argParts = argument.split(KEY_VALUE_SEPARATOR);
-        return getConfigJvmArgs().stream().anyMatch(configArgument ->Objects.equals(argParts[0], configArgument));
+        return getConfigJvmArgsWhitelist().contains(argParts[0]);
     }
 
     /**
@@ -372,27 +375,31 @@ public class JvmUtils {
      */
     static Map<String, Set<String>> getPredefinedJavaModulesVMArgumentsMap() {
         return new HashMap<String, Set<String>>() {{
-            put("--add-reads=java.base", new LinkedHashSet<>(Arrays.asList("ALL-UNNAMED", "java.desktop")));
-            put("--add-reads=java.desktop", new LinkedHashSet<>(Arrays.asList("ALL-UNNAMED", "java.naming")));
-            put("--add-reads=java.naming", new LinkedHashSet<>(Arrays.asList("ALL-UNNAMED,java.desktop")));
+            put("--add-reads=java.base", moduleArgs("ALL-UNNAMED", "java.desktop"));
+            put("--add-reads=java.desktop", moduleArgs("ALL-UNNAMED", "java.naming"));
+            put("--add-reads=java.naming", moduleArgs("ALL-UNNAMED", "java.desktop"));
 
-            put("--add-exports=java.desktop/sun.awt", new LinkedHashSet<>(Arrays.asList("ALL-UNNAMED,java.desktop")));
-            put("--add-exports=java.desktop/javax.jnlp", new LinkedHashSet<>(Arrays.asList("ALL-UNNAMED,java.desktop")));
+            put("--add-exports=java.desktop/sun.awt", moduleArgs("ALL-UNNAMED", "java.desktop"));
+            put("--add-exports=java.desktop/javax.jnlp", moduleArgs("ALL-UNNAMED", "java.desktop"));
 
-            put("--add-exports=java.base/com.sun.net.ssl.internal.ssl", new LinkedHashSet<>(Arrays.asList("ALL-UNNAMED,java.desktop")));
-            put("--add-exports=java.base/sun.net.www.protocol.jar", new LinkedHashSet<>(Arrays.asList("ALL-UNNAMED,java.desktop")));
-            put("--add-exports=java.base/sun.security.action", new LinkedHashSet<>(Arrays.asList("ALL-UNNAMED,java.desktop")));
-            put("--add-exports=java.base/sun.security.provider", new LinkedHashSet<>(Arrays.asList("ALL-UNNAMED,java.desktop")));
-            put("--add-exports=java.base/sun.security.util", new LinkedHashSet<>(Arrays.asList("ALL-UNNAMED,java.desktop")));
-            put("--add-exports=java.base/sun.security.validator", new LinkedHashSet<>(Arrays.asList("ALL-UNNAMED,java.desktop")));
-            put("--add-exports=java.base/sun.security.x509", new LinkedHashSet<>(Arrays.asList("ALL-UNNAMED,java.desktop")));
-            put("--add-exports=java.base/jdk.internal.util.jar", new LinkedHashSet<>(Arrays.asList("ALL-UNNAMED,java.desktop")));
-            put("--add-exports=java.base/sun.net.www.protocol.http", new LinkedHashSet<>(Arrays.asList("ALL-UNNAMED,java.desktop")));
+            put("--add-exports=java.base/com.sun.net.ssl.internal.ssl", moduleArgs("ALL-UNNAMED", "java.desktop"));
+            put("--add-exports=java.base/sun.net.www.protocol.jar", moduleArgs("ALL-UNNAMED", "java.desktop"));
+            put("--add-exports=java.base/sun.security.action", moduleArgs("ALL-UNNAMED", "java.desktop"));
+            put("--add-exports=java.base/sun.security.provider", moduleArgs("ALL-UNNAMED", "java.desktop"));
+            put("--add-exports=java.base/sun.security.util", moduleArgs("ALL-UNNAMED", "java.desktop"));
+            put("--add-exports=java.base/sun.security.validator", moduleArgs("ALL-UNNAMED", "java.desktop"));
+            put("--add-exports=java.base/sun.security.x509", moduleArgs("ALL-UNNAMED", "java.desktop"));
+            put("--add-exports=java.base/jdk.internal.util.jar", moduleArgs("ALL-UNNAMED", "java.desktop"));
+            put("--add-exports=java.base/sun.net.www.protocol.http", moduleArgs("ALL-UNNAMED", "java.desktop"));
 
-            put("--add-exports=java.desktop/sun.awt.X11", new LinkedHashSet<>(Arrays.asList("ALL-UNNAMED,java.desktop")));
-            put("--add-exports=java.desktop/sun.applet", new LinkedHashSet<>(Arrays.asList("ALL-UNNAMED,java.desktop,jdk.jsobject")));
-            put("--add-exports=java.naming/com.sun.jndi.toolkit.url", new LinkedHashSet<>(Arrays.asList("ALL-UNNAMED,java.desktop")));
+            put("--add-exports=java.desktop/sun.awt.X11", moduleArgs("ALL-UNNAMED", "java.desktop"));
+            put("--add-exports=java.desktop/sun.applet", moduleArgs("ALL-UNNAMED", "java.desktop", "jdk.jsobject"));
+            put("--add-exports=java.naming/com.sun.jndi.toolkit.url", moduleArgs("ALL-UNNAMED", "java.desktop"));
         }};
+    }
+
+    private static Set<String> moduleArgs(final String... args) {
+        return new LinkedHashSet<>(asList(args));
     }
 
     /**
@@ -402,27 +409,62 @@ public class JvmUtils {
     public static List<String> mergeJavaModulesVMArgs(final List<String> vmArgs) {
 
         final List<String> mergedVMArgs = new ArrayList<>();
-        final Map<String, Set<String>> moduleArgMap = new LinkedHashMap<>(getPredefinedJavaModulesVMArgumentsMap());
+        final Map<String, Set<String>> moduleArgMap = getPredefinedJavaModulesVMArgumentsMap();
 
         vmArgs.forEach(arg -> {
             if (isValidStartingJavaModulesArgument(arg)) { // it is a Java Module VM arg
                 final int vmArgEndIndex = arg.lastIndexOf("=");
-                String predefArgKey = arg.substring(0, vmArgEndIndex);
-                Set<String> predefArgSet = moduleArgMap.get(predefArgKey);
-                if (predefArgSet != null) { // this vm arg is a predef arg so need to merge its values
-                    String vmArgValues = arg.substring(vmArgEndIndex + 1);
-                    String[] vmArgValueStrs = vmArgValues.split(",");
-                    predefArgSet.addAll(Arrays.asList(vmArgValueStrs));
-                    moduleArgMap.put(predefArgKey, predefArgSet);
-                } else { // module arg but not predef
-                    mergedVMArgs.add(arg);
-                }
+                final String argKey = arg.substring(0, vmArgEndIndex);
+                final String argValue = arg.substring(vmArgEndIndex + 1);
+
+                moduleArgMap.computeIfAbsent(argKey, k -> new LinkedHashSet<>())
+                        .addAll(asList(argValue.split(",")));
             } else { // non module arg
                 mergedVMArgs.add(arg);
             }
         });
         // Now add merged predefined args
-        moduleArgMap.keySet().forEach(key -> mergedVMArgs.add(key + "=" + String.join(",", moduleArgMap.get(key))));
+        moduleArgMap.forEach((key, value) -> mergedVMArgs.add(key + "=" + String.join(",", value)));
         return mergedVMArgs;
+    }
+
+    public static List<String> parseArguments(final String args) throws ParseException {
+        if (isBlank(args)) {
+            return emptyList();
+        }
+
+        final List<String> result = new ArrayList<>();
+        boolean inQuotes = false;
+        boolean wasInQuotes = false;
+        StringBuilder next = new StringBuilder();
+        for (char c : args.toCharArray()) {
+            if (c == QUOTES) {
+                wasInQuotes = inQuotes;
+                inQuotes = !inQuotes;
+            } else if (inQuotes) {
+                next.append(c);
+            } else if (isWhitespace(c)) {
+                wasInQuotes = false;
+                if (next.length() > 0) {
+                    result.add(next.toString());
+                    next = new StringBuilder();
+                }
+            } else if (wasInQuotes) {
+                // after a quote must follow a whitespace
+                throw new ParseException("failed to parse vmArgs " + args);
+            } else {
+                next.append(c);
+            }
+        }
+
+        if (inQuotes) {
+            throw new ParseException("failed to parse vmArgs " + args);
+        }
+
+        if (next.length() > 0) {
+            result.add(next.toString());
+        }
+
+        return result;
     }
 }

@@ -16,7 +16,6 @@
 
 package net.adoptopenjdk.icedteaweb.jnlp.element.resource;
 
-import net.adoptopenjdk.icedteaweb.StringUtils;
 import net.adoptopenjdk.icedteaweb.jnlp.version.VersionString;
 import net.adoptopenjdk.icedteaweb.xmlparser.ParseException;
 
@@ -26,9 +25,7 @@ import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import static java.lang.Character.isWhitespace;
-import static java.util.Collections.emptyList;
-
+import static net.adoptopenjdk.icedteaweb.jvm.JvmUtils.parseArguments;
 
 /**
  * The java element (or the j2se element) (sub-element of resources) specifies what Java Runtime Environment (JRE)
@@ -43,10 +40,11 @@ import static java.util.Collections.emptyList;
  * @version $Revision: 1.5 $
  */
 public class JREDesc {
-    private static final char QUOTES = '"';
 
     public static final String VERSION_ATTRIBUTE = "version";
     public static final String VENDOR_ATTRIBUTE = "vendor";
+
+    public static final String REQUIRE_32_BIT_ATTRIBUTE = "require-32bit";
     public static final String HREF_ATTRIBUTE = "href";
     public static final String JAVA_VM_ARGS_ATTRIBUTE = "java-vm-args";
     public static final String INITIAL_HEAP_SIZE_ATTRIBUTE = "initial-heap-size";
@@ -59,6 +57,8 @@ public class JREDesc {
     private final VersionString version;
 
     private final String vendor;
+
+    private final boolean require32Bit;
 
     /** the location of a JRE product or null */
     private final URL location;
@@ -75,11 +75,14 @@ public class JREDesc {
     /** list of ResourceDesc objects */
     private final JNLPResources resources;
 
+
     /**
      * Create a JRE descriptor.
      *
      * @param version the platform version or the product version
      * if location is not null
+     * @param vendor the vendor
+     * @param require32Bit the hint whether this application requires a 32-bit JVM
      * @param location the location of a JRE product or null
      * @param vmArgs arguments to VM
      * @param initialHeapSize initial heap size
@@ -87,11 +90,12 @@ public class JREDesc {
      * @param resources list of ResourceDesc objects
      * @throws ParseException is something goes wrong
      */
-    public JREDesc(final VersionString version, final String vendor, final URL location,
+    public JREDesc(final VersionString version, final String vendor, final boolean require32Bit, final URL location,
                    final String vmArgs, final String initialHeapSize,
                    final String maximumHeapSize, final List<ResourcesDesc> resources) throws ParseException {
         this.version = version;
         this.vendor = vendor;
+        this.require32Bit = require32Bit;
         this.location = location;
         this.parsedArguments = parseArguments(vmArgs);
         this.initialHeapSize = checkHeapSize(initialHeapSize);
@@ -153,6 +157,10 @@ public class JREDesc {
         return resources;
     }
 
+    public boolean isRequire32Bit() {
+        return require32Bit;
+    }
+
     /**
      * @return a list of vm arguments which can be passed to a new java process.
      */
@@ -165,44 +173,6 @@ public class JREDesc {
             result.add("-Xmx" + maximumHeapSize);
         }
         result.addAll(parsedArguments);
-        return result;
-    }
-
-    private List<String> parseArguments(final String args) throws ParseException {
-        if (StringUtils.isBlank(args)) {
-            return emptyList();
-        }
-
-        final List<String> result = new ArrayList<>();
-        boolean inQuotes = false;
-        boolean requireWhitespace = false;
-        StringBuilder next = new StringBuilder();
-        for (char c : args.toCharArray()) {
-            if (c == QUOTES) {
-                inQuotes = !inQuotes;
-                requireWhitespace = !inQuotes;
-            } else if (inQuotes || !isWhitespace(c)) {
-                if (requireWhitespace) {
-                    throw new ParseException("failed to parse vmArgs " + args);
-                }
-                next.append(c);
-            } else {
-                requireWhitespace = false;
-                if (next.length() > 0) {
-                    result.add(next.toString());
-                    next = new StringBuilder();
-                }
-            }
-        }
-
-        if (inQuotes) {
-            throw new ParseException("failed to parse vmArgs " + args);
-        }
-
-        if (next.length() > 0) {
-            result.add(next.toString());
-        }
-
         return result;
     }
 

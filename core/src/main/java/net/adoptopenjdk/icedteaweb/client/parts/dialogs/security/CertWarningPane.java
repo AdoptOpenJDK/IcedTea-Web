@@ -57,7 +57,6 @@ import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.SwingConstants;
 import java.awt.BorderLayout;
-import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
@@ -183,7 +182,6 @@ public class CertWarningPane extends SecurityDialogPanel {
         topLabel.setFont(new Font(topLabel.getFont().toString(),
                                 Font.BOLD, 12));
         topPanel = new JPanel(new BorderLayout());
-        topPanel.setBackground(Color.WHITE);
         topPanel.add(topLabel, BorderLayout.CENTER);
         topPanel.setPreferredSize(new Dimension(400, 75));
         topPanel.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
@@ -250,7 +248,7 @@ public class CertWarningPane extends SecurityDialogPanel {
         }
 
         alwaysTrust.addActionListener(new ButtonDisableListener(sandbox));
- 
+
         sandbox.setEnabled(!alwaysTrust.isSelected());
 
         run.addActionListener(SetValueHandler.createSetValueListener(parent, YesNoSandbox.yes()));
@@ -339,7 +337,7 @@ public class CertWarningPane extends SecurityDialogPanel {
     public DialogResult getDefaultPositiveAnswer() {
         return YesNoSandbox.yes();
     }
-    
+
     @Override
     public DialogResult readFromStdIn(String what) {
         return YesNoSandbox.readValue(what);

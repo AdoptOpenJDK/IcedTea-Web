@@ -33,6 +33,8 @@ statement from your version.
 */
 package net.adoptopenjdk.icedteaweb.lockingfile;
 
+import net.adoptopenjdk.icedteaweb.logging.Logger;
+import net.adoptopenjdk.icedteaweb.logging.LoggerFactory;
 import net.adoptopenjdk.icedteaweb.os.OsUtil;
 
 import java.io.File;
@@ -40,23 +42,27 @@ import java.io.IOException;
 import java.io.RandomAccessFile;
 import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
+import java.nio.file.Files;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.Map;
 import java.util.WeakHashMap;
 import java.util.concurrent.locks.ReentrantLock;
 
 /**
- * Process & thread locked access to a file. Creates file if it does not already exist.
+ * Process & thread lockable access to a file. Creates file if it does not already exist.
  */
 public class LockableFile {
+
+    private static final Logger logger = LoggerFactory.getLogger(LockableFile.class);
 
     private static final Map<File, LockableFile> instanceCache = new WeakHashMap<>();
 
     /**
-     * Get a LockedFile for a given File. Ensures that we share the same
-     * instance for all threads
+     * Get a LockableFile for a given File.
+     * Ensures that we share the same instance for all threads.
      *
      * @param file the file to lock
-     * @return a LockedFile instance
+     * @return a LockableFile instance
      */
     public static LockableFile getInstance(final File file) {
         if (instanceCache.containsKey(file)) {
@@ -77,36 +83,36 @@ public class LockableFile {
     private final File file;
     private final boolean readOnly;
 
-    // internal modifiable state.
-    // these fields are not exposed but are used within this class
     private final ReentrantLock threadLock = new ReentrantLock();
-    private RandomAccessFile randomAccessFile;
-    private FileChannel fileChannel;
-    private FileLock processLock;
-
+    private final InterProcessLock processLock;
 
     private LockableFile(final File file) {
         this.file = file;
         try {
-            //just try to create
-            this.file.createNewFile();
+            if (!file.exists()) {
+                if (!file.createNewFile()) {
+                    throw new IOException("could not create file " + file);
+                }
+            } else if (!file.isFile()) {
+                logger.error("lockable file {} is not a file but something else (maybe a directory)", file);
+            }
         } catch (final Exception ex) {
-            //intentionally silent
+            logger.error("Exception while creating lockable file", ex);
         }
-        this.readOnly = isReadOnly(this.file);
+        readOnly = isReadOnly(file);
+
+        if (OsUtil.isWindows()) {
+            processLock = new LockFile();
+        } else {
+            processLock = new NioFileLock();
+        }
     }
 
     private boolean isReadOnly(final File file) {
-        boolean result;
-        if (!file.isFile() && file.getParentFile() != null && !file.getParentFile().canWrite()) {
-            result = true;
-        } else {
-            result = !file.canWrite();
-            if (!result && file.getParentFile() != null && !file.getParentFile().canWrite()) {
-                result = true;
-            }
-        }
-        return result;
+        final File parent = file.getParentFile();
+        final boolean canWriteParent = parent != null && parent.isDirectory() && parent.canWrite();
+        final boolean canWriteFile = file.isFile() && file.canWrite() && canWriteParent;
+        return !canWriteFile;
     }
 
     /**
@@ -131,38 +137,42 @@ public class LockableFile {
      * @throws java.io.IOException if an I/O error occurs.
      */
     public void lock() throws IOException {
-        // Create if does not already exist, cannot lock non-existing file
-        if (!isReadOnly()) {
-            this.file.createNewFile();
+        final boolean alreadyLocked = threadLock.isHeldByCurrentThread();
+        threadLock.lock();
+        if (alreadyLocked) {
+            // early exit: process locking may not be reentrant causing an error when trying to lock the same file twice
+            return;
         }
 
-        this.threadLock.lock();
-        lockProcess();
+        createFileIfMissing();
+        processLock.lock();
     }
 
-    public boolean tryLock() throws IOException {
-        if (this.threadLock.tryLock()) {
-            lockProcess();
+    public boolean tryLock() {
+        final boolean alreadyLocked = threadLock.isHeldByCurrentThread();
+        final boolean threadLocked = threadLock.tryLock();
+        if (alreadyLocked) {
+            // early exit: process locking may not be reentrant causing an error when trying to lock the same file twice
             return true;
-        } else {
+        }
+
+        try {
+            createFileIfMissing();
+            final boolean processLocked = processLock.tryLock();
+            if (threadLocked && !processLocked) {
+                threadLock.unlock();
+            }
+            return threadLocked && processLocked;
+        } catch (IOException e) {
+            logger.debug("failed to acquire lock for {} because of {}", file, e.getMessage());
             return false;
         }
     }
 
-    private void lockProcess() throws IOException {
-        if (OsUtil.isWindows()) {
-            return;
-        }
-
-        if (this.processLock != null) {
-            return;
-        }
-
-        if (this.file.exists()) {
-            this.randomAccessFile = new RandomAccessFile(this.file, isReadOnly() ? "r" : "rws");
-            this.fileChannel = randomAccessFile.getChannel();
-            if (!isReadOnly()) {
-                this.processLock = this.fileChannel.lock();
+    private void createFileIfMissing() throws IOException {
+        if (!readOnly && !file.exists()) {
+            if (!file.createNewFile()) {
+                logger.error("Could not create the lockable file {}", file);
             }
         }
     }
@@ -173,37 +183,170 @@ public class LockableFile {
      * @throws java.io.IOException if an I/O error occurs.
      */
     public void unlock() throws IOException {
-        if (this.threadLock.isHeldByCurrentThread()) {
+        if (threadLock.isHeldByCurrentThread()) {
             try {
-                if (this.threadLock.getHoldCount() == 1) {
-                    unlockProcess();
+                if (threadLock.getHoldCount() == 1) {
+                    processLock.unlock();
                 }
             } finally {
-                this.threadLock.unlock();
+                threadLock.unlock();
             }
         }
     }
 
-    private void unlockProcess() throws IOException {
-        if (OsUtil.isWindows()) {
-            return;
+    public boolean isHeldByCurrentThread() {
+        return threadLock.isHeldByCurrentThread();
+    }
+
+    /**
+     * Interface for abstracting away the details of how a file is locked system wide.
+     * Note: the implementations may NOT be re-entrant and thus must not be called if
+     * the thread is already holding a lock for a file.
+     */
+    private interface InterProcessLock {
+        void lock() throws IOException;
+
+        boolean tryLock() throws IOException;
+
+        void unlock() throws IOException;
+    }
+
+    /**
+     * This is the recommended way to lock a file system wide (across multiple processes).
+     * <p>
+     * Unfortunately this causes problems during unlocking in Windows.
+     * https://bugs.java.com/bugdatabase/view_bug.do?bug_id=4715154
+     */
+    private class NioFileLock implements InterProcessLock {
+        private RandomAccessFile randomAccessFile;
+        private FileChannel fileChannel;
+        private FileLock fileLock;
+
+        @Override
+        public void lock() throws IOException {
+            if (fileLock != null) {
+                return;
+            }
+
+            if (!file.exists()) {
+                return;
+            }
+
+            randomAccessFile = new RandomAccessFile(file, readOnly ? "r" : "rws");
+            fileChannel = randomAccessFile.getChannel();
+            fileLock = fileChannel.lock();
         }
 
-        if (this.processLock != null) {
-            this.processLock.release();
+        @Override
+        public boolean tryLock() throws IOException {
+            if (fileLock != null) {
+                return true;
+            }
+
+            if (!file.exists()) {
+                return false;
+            }
+
+            randomAccessFile = new RandomAccessFile(file, readOnly ? "r" : "rws");
+            fileChannel = randomAccessFile.getChannel();
+            fileLock = fileChannel.tryLock();
+            return fileLock != null;
         }
-        this.processLock = null;
-        //necessary for read only file
-        if (this.randomAccessFile != null) {
-            this.randomAccessFile.close();
-        }
-        //necessary for not existing parent directory
-        if (this.fileChannel != null) {
-            this.fileChannel.close();
+
+        @Override
+        public void unlock() throws IOException {
+            if (fileLock != null) {
+                fileLock.release();
+            }
+            fileLock = null;
+            //necessary for read only file
+            if (randomAccessFile != null) {
+                randomAccessFile.close();
+            }
+            //necessary for not existing parent directory
+            if (fileChannel != null) {
+                fileChannel.close();
+            }
         }
     }
 
-    public boolean isHeldByCurrentThread() {
-        return this.threadLock.isHeldByCurrentThread();
+    /**
+     * This is an alternative approach to locking a file system wide.
+     * <p>
+     * This is not recommended as there are claims that this is not reliable.
+     * Most likely there are issues with remote file systems but the claims do not go into detail.
+     */
+    private class LockFile implements InterProcessLock {
+
+        public static final double STALENESS_INTERVAL_IN_SEC = 2.0;
+        private final File lockFile = new File(file.getAbsoluteFile().getParent(), file.getName() + ".lock");
+
+        @Override
+        public void lock() throws IOException {
+            if (!file.exists()) {
+                return;
+            }
+
+            createParentDirIfMissing();
+            if (lockFile.exists()) {
+                deleteStaleLockFile();
+            }
+            while (!readOnly && !lockFile.createNewFile()) {
+                try {
+                    logger.debug("Trying to create lock file {}", lockFile.getPath());
+                    Thread.sleep(500);
+                } catch (InterruptedException e) {
+                    e.printStackTrace();
+                }
+            }
+            lockFile.deleteOnExit();
+        }
+
+        private void deleteStaleLockFile() throws IOException {
+            final BasicFileAttributes attr = Files.readAttributes(lockFile.toPath(), BasicFileAttributes.class);
+            final long currentTime = System.currentTimeMillis();
+            final long createTime = attr.creationTime().toMillis();
+            final double ageInSec = (currentTime - createTime) / 1000.0;
+            if (ageInSec > STALENESS_INTERVAL_IN_SEC) {
+                logger.debug("Deleting stale lock file {}", lockFile.getPath());
+                unlock();
+            }
+        }
+
+        @Override
+        public boolean tryLock() throws IOException {
+            if (!file.exists()) {
+                return false;
+            }
+
+            createParentDirIfMissing();
+            if (lockFile.exists()) {
+                deleteStaleLockFile();
+            }
+            if (!readOnly && !lockFile.createNewFile()) {
+                logger.debug("Could not create lock file {}", lockFile.getPath());
+                return false;
+            }
+            lockFile.deleteOnExit();
+            return true;
+        }
+
+        private void createParentDirIfMissing() {
+            final File dir = lockFile.getParentFile();
+            if (dir == null) {
+                logger.warn("parent of lockfile {} is null", lockFile);
+            } else if (!dir.isDirectory() && !dir.mkdirs()) {
+                logger.warn("failed to create parent directory of {}", lockFile);
+            }
+        }
+
+        @Override
+        public void unlock() throws IOException {
+            if (!lockFile.delete()) {
+                if (lockFile.exists()) {
+                    logger.error("Failed to delete lock file {}", lockFile);
+                }
+            }
+        }
     }
 }

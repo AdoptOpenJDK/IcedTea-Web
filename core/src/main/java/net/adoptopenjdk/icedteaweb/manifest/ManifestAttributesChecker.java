@@ -256,6 +256,10 @@ public class ManifestAttributesChecker {
      * http://docs.oracle.com/javase/7/docs/technotes/guides/jweb/security/manifest.html#permissions
      */
     private void checkPermissionsAttribute() throws LaunchException {
+        if (file.getResources().getJARs().length <= 0) {
+            LOG.debug("check permissions on {} skipped because it contains no jars.", file.getFileLocation());
+            return;
+        }
         if (getApplicationEnvironment() == SANDBOX) {
             LOG.warn("The 'Permissions' attribute of this application is '{}'. You have chosen the Sandbox run option, which overrides the Permissions manifest attribute, or the applet has already been automatically sandboxed.", permissionsToString());
             return;
@@ -317,7 +321,7 @@ public class ManifestAttributesChecker {
         final Map<URL, Set<URL>> usedUrls = new HashMap<>();
         final URL sourceLocation = file.getSourceLocation();
         final List<ResourcesDesc> resourcesDescs = file.getResourcesDescs();
-        if (sourceLocation != null) {
+        if ((sourceLocation != null) && !FILE_PROTOCOL.equals(sourceLocation.getProtocol())) {
             final URL urlWithoutFileName = UrlUtils.removeFileName(sourceLocation);
             usedUrls.computeIfAbsent(urlWithoutFileName, url -> new HashSet<>()).add(sourceLocation);
         }
@@ -339,11 +343,6 @@ public class ManifestAttributesChecker {
                         usedUrls.computeIfAbsent(urlWithoutFileName, url -> new HashSet<>()).add(jarDesc.getLocation());
                     }
                 }
-            }
-            JNLPFile jnlp = resourcesDesc.getJNLPFile();
-            if (jnlp != null) {
-                final URL urlWithoutFileName = UrlUtils.removeFileName(jnlp.getSourceLocation());
-                usedUrls.computeIfAbsent(urlWithoutFileName, url -> new HashSet<>()).add(jnlp.getSourceLocation());
             }
         }
 

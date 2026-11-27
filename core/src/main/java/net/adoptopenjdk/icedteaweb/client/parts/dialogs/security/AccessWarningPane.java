@@ -1,4 +1,4 @@
-/* 
+/*
    Copyright (C) 2008 Red Hat, Inc.
 
 This file is part of IcedTea.
@@ -65,7 +65,6 @@ import javax.swing.JRadioButton;
 import javax.swing.SwingConstants;
 import javax.swing.border.EmptyBorder;
 import java.awt.BorderLayout;
-import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
@@ -120,8 +119,8 @@ public class AccessWarningPane extends SecurityDialogPanel implements Rememberab
         }
 
         try {
-            publisher = file.getInformation().getVendor() != null ? 
-                    file.getInformation().getVendor() + " " + R("SUnverified") : 
+            publisher = file.getInformation().getVendor() != null ?
+                    file.getInformation().getVendor() + " " + R("SUnverified") :
                     R("SNoAssociatedCertificate");
         } catch (Exception e) {
         }
@@ -180,7 +179,6 @@ public class AccessWarningPane extends SecurityDialogPanel implements Rememberab
         topLabel.setFont(new Font(topLabel.getFont().toString(),
                         Font.BOLD, 12));
         JPanel topPanel = new JPanel(new BorderLayout());
-        topPanel.setBackground(Color.WHITE);
         topPanel.add(topLabel, BorderLayout.CENTER);
         topPanel.setPreferredSize(new Dimension(450, 100));
         topPanel.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
@@ -196,7 +194,7 @@ public class AccessWarningPane extends SecurityDialogPanel implements Rememberab
 
         final JButton okButton = new JButton(R("ButOk"));
         final JButton cancelButton = new JButton(R("ButCancel"));
-        
+
         JPanel infoPanel = new JPanel(new GridBagLayout());
         GridBagConstraints c = new GridBagConstraints();
         c.gridx = 0;
@@ -258,7 +256,7 @@ public class AccessWarningPane extends SecurityDialogPanel implements Rememberab
             public void actionPerformed(ActionEvent e) {
                 negateVisibility(rememberPanel);
                 AccessWarningPane.this.parent.getViewableDialog().pack();
-                
+
             }
 
             private void negateVisibility(JComponent a) {
@@ -287,7 +285,7 @@ public class AccessWarningPane extends SecurityDialogPanel implements Rememberab
         add(topPanel);
         add(infoPanel);
         add(buttonPanel);
-        
+
         rememberPanel.setVisible(false);
         this.parent.getViewableDialog().pack();
 
@@ -347,7 +345,7 @@ public class AccessWarningPane extends SecurityDialogPanel implements Rememberab
     public DialogResult getValue() {
         return parent.getValue();
     }
-    
+
     @Override
     public JNLPFile getFile() {
         return parent.getFile();
