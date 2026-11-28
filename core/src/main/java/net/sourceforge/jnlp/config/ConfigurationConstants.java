@@ -81,6 +81,8 @@ public interface ConfigurationConstants {
 
     String KEY_USER_SECURITY_POLICY = "deployment.user.security.policy";
 
+    String KEY_USER_SECURITY_POLICY_CHECK = "deployment.user.security.policy.check";
+
     String KEY_USER_TRUSTED_CA_CERTS = "deployment.user.security.trusted.cacerts";
 
     String KEY_USER_TRUSTED_JSSE_CA_CERTS = "deployment.user.security.trusted.jssecacerts";
@@ -303,4 +305,5 @@ public interface ConfigurationConstants {
      */
     String KEY_HTTPCONNECTION_CONNECT_TIMEOUT = "deployment.connection.connectTimeout";
     String KEY_HTTPCONNECTION_READ_TIMEOUT = "deployment.connection.readTimeout";
+    String KEY_HTTPCONNECTION_REQUEST_INTERVAL = "deployment.connection.request.interval";
 }

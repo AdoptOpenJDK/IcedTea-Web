@@ -16,6 +16,7 @@
 
 package net.sourceforge.jnlp.runtime;
 
+import net.adoptopenjdk.icedteaweb.jnlp.element.resource.ExtensionDesc;
 import net.adoptopenjdk.icedteaweb.classloader.JnlpApplicationClassLoader;
 import net.adoptopenjdk.icedteaweb.classloader.PartExtractor;
 import net.adoptopenjdk.icedteaweb.classloader.PartsHandler;
@@ -23,6 +24,7 @@ import net.adoptopenjdk.icedteaweb.jnlp.element.resource.PropertyDesc;
 import net.adoptopenjdk.icedteaweb.jnlp.element.security.ApplicationEnvironment;
 import net.adoptopenjdk.icedteaweb.logging.Logger;
 import net.adoptopenjdk.icedteaweb.logging.LoggerFactory;
+import net.adoptopenjdk.icedteaweb.xmlparser.ParseException;
 import net.adoptopenjdk.icedteaweb.resources.DefaultResourceTrackerFactory;
 import net.adoptopenjdk.icedteaweb.resources.ResourceTracker;
 import net.adoptopenjdk.icedteaweb.resources.ResourceTrackerFactory;
@@ -43,6 +45,9 @@ import java.security.CodeSource;
 import java.security.PermissionCollection;
 import java.security.PrivilegedAction;
 import java.security.ProtectionDomain;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 import java.util.jar.Attributes;
 import java.util.stream.Stream;
 
@@ -63,6 +68,7 @@ public class ApplicationInstance {
 
     private static final String DEPLOYMENT_SYSPROP = "deployment.javaws";
     private static final String DEPLOYMENT_SYSPROP_VALUE = "IcedTea-Web";
+    public static final String IGNORE_JNLP_RESOURCE_PROPERTIES = "ignoreJnlpResourceProperties";
 
     // todo: should attempt to unload the environment variables
     // installed by the application.
@@ -151,9 +157,20 @@ public class ApplicationInstance {
      * Install the environment variables.
      */
     private void installEnvironment() {
-        final PropertyDesc[] props = file.getResources().getProperties();
+        setSystemPropertiesFromJnlp();
 
-        if (!(props.length == 0)) {
+        // The "deployment.javaws" flag is always set to "IcedTea-Web" to make it possible
+        // for the started application to detect the execution context.
+        System.setProperty(DEPLOYMENT_SYSPROP, DEPLOYMENT_SYSPROP_VALUE);
+    }
+
+    private void setSystemPropertiesFromJnlp() {
+        if ("true".equalsIgnoreCase(System.getenv(IGNORE_JNLP_RESOURCE_PROPERTIES)))  {
+            return;
+        }
+        final List<PropertyDesc> props = collectPropertiesFromJnlpHierarchy(new ArrayList<>(), file);
+
+        if (!(props.size() == 0)) {
             final CodeSource cs = new CodeSource(null, (java.security.cert.Certificate[]) null);
 
             final ProtectionDomain pd = new ProtectionDomain(cs, PermissionsManager.getPermissions(file, cs, applicationEnvironment), null, null);
@@ -161,18 +178,15 @@ public class ApplicationInstance {
 
             final PrivilegedAction<Object> setPropertiesAction = () -> {
                 for (PropertyDesc propDesc : props) {
+                    LOG.debug("Setting System Property {} with value {}", propDesc.getKey(), propDesc.getValue());
                     System.setProperty(propDesc.getKey(), propDesc.getValue());
                 }
                 return null;
             };
 
-            LOG.info("about to set system properties");
+            LOG.info("About to set system properties");
             AccessController.doPrivileged(setPropertiesAction, acc);
         }
-
-        // The "deployment.javaws" flag is always set to "IcedTea-Web" to make it possible
-        // for the started application to detect the execution context.
-        System.setProperty(DEPLOYMENT_SYSPROP, DEPLOYMENT_SYSPROP_VALUE);
     }
 
     private void installShortcutsIfRequested() {
@@ -285,5 +299,29 @@ public class ApplicationInstance {
         }
 
         return null;
+    }
+    /**
+     * Collects properties from the full hierarchy of JNLP files
+     *
+     * @param props a list of all properties collected so far
+     * @param jnlpFile the current tip of the jnlp hierarchy
+     * @return a list of properties collected from the full hierarchy of JNLP files
+     */
+    private List<PropertyDesc> collectPropertiesFromJnlpHierarchy(List<PropertyDesc> props, JNLPFile jnlpFile) {
+        // Collect properties from the current jnlp file
+        props.addAll(Arrays.asList(jnlpFile.getResources().getProperties()));
+        for (ExtensionDesc ext : jnlpFile.getResources().getExtensions()) {
+            // Recursively look for extension jnlp files to collect their properties
+            try {
+                ext.resolve();
+                JNLPFile extFile = ext.getJNLPFile();
+                if (extFile != null) {
+                    collectPropertiesFromJnlpHierarchy(props, extFile);
+                }
+            } catch (ParseException | IOException e) {
+                LOG.debug("Could not resolve JNLP file {} (declared properties won't be set): {} ", ext.getName(),  e.getMessage());
+            }
+        }
+        return props;
     }
 }

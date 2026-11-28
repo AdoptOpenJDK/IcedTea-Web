@@ -12,12 +12,14 @@ import net.adoptopenjdk.icedteaweb.logging.LoggerFactory;
 import net.adoptopenjdk.icedteaweb.resources.Resource;
 import net.adoptopenjdk.icedteaweb.resources.cache.Cache;
 import net.adoptopenjdk.icedteaweb.resources.cache.DownloadInfo;
+import net.adoptopenjdk.icedteaweb.ui.swing.SwingUtils;
 import net.sourceforge.jnlp.config.ConfigurationConstants;
 import net.sourceforge.jnlp.runtime.JNLPRuntime;
 import net.sourceforge.jnlp.util.UrlUtils;
 
 import java.io.ByteArrayInputStream;
 import java.io.File;
+import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.Socket;
@@ -73,7 +75,7 @@ abstract class BaseResourceDownloader implements ResourceDownloader {
                 .map(Optional::get)
                 .findFirst()
                 .orElseGet(() -> {
-                    LOG.error("could not download resource {} from any of theses urls {} {}", resource, downloadUrls, exceptionMessage());
+                    LOG.error("Could not download resource {} from any of theses urls {} {}", resource, downloadUrls, exceptionMessage());
                     resource.setStatus(ERROR);
                     checkForProxyError();
                     return resource;
@@ -104,9 +106,13 @@ abstract class BaseResourceDownloader implements ResourceDownloader {
     private void checkForProxyError() {
         for (final Exception excp : downLoadExceptions) {
             final Throwable cause = excp.getCause();
-            if (cause instanceof IOException && cause.getMessage().toLowerCase().contains("proxy")) {
-                BasicExceptionDialog.show((IOException) cause);
-                JNLPRuntime.exit(-1);
+            if (cause instanceof IOException && !(cause instanceof FileNotFoundException) && cause.getMessage().toLowerCase().contains("proxy")) {
+                LOG.debug("checkForProxyError : show Exception Dialog for exception :  {} cause : {}", excp.getMessage(), cause.getMessage());
+                BasicExceptionDialog.willBeShown();
+                SwingUtils.invokeLater(() -> {
+                    BasicExceptionDialog.show((IOException) cause);
+                    JNLPRuntime.exit(-1, false);
+                });
             }
         }
     }
@@ -117,18 +123,21 @@ abstract class BaseResourceDownloader implements ResourceDownloader {
             try {
                 return tryDownloading(url);
             } catch (IOException e) {
+                LOG.debug("downloadFrom exception: {}", e.getMessage());
                 throw new RuntimeException("Error while downloading " + url, e);
             }
         }, globalFixedThreadPool());
     }
 
     private Resource tryDownloading(final URL downloadFrom) throws IOException {
+        ensureRequestInterval();
         DownloadDetails downloadDetails = null;
         try (final CloseableConnection connection = getDownloadConnection(downloadFrom)) {
             downloadDetails = getDownloadDetails(connection);
 
             if (downloadDetails.contentType != null && downloadDetails.contentType.startsWith(ERROR_MIME_TYPE)) {
                 final String serverResponse = StreamUtils.readStreamAsString(downloadDetails.inputStream);
+                LOG.debug("Server Error for {}", resource);
                 throw new RuntimeException("Server error: " + serverResponse);
             }
 
@@ -148,23 +157,33 @@ abstract class BaseResourceDownloader implements ResourceDownloader {
         }
     }
 
+    private void ensureRequestInterval() {
+        final int httpsRequestInterval = getTimeValue(ConfigurationConstants.KEY_HTTPCONNECTION_REQUEST_INTERVAL);
+        if (httpsRequestInterval > 0) {
+            try {
+                Thread.sleep(httpsRequestInterval);
+            } catch (InterruptedException ignored) {
+            }
+        }
+    }
+
     private CloseableConnection getDownloadConnection(final URL location) throws IOException {
         final Map<String, String> requestProperties = new HashMap<>();
         requestProperties.put(ACCEPT_ENCODING_HEADER, PACK_200_OR_GZIP);
-        return ConnectionFactory.openConnection(location, HttpMethod.GET, requestProperties, getTimeoutValue(ConfigurationConstants.KEY_HTTPCONNECTION_CONNECT_TIMEOUT), getTimeoutValue(ConfigurationConstants.KEY_HTTPCONNECTION_READ_TIMEOUT));
+        return ConnectionFactory.openConnection(location, HttpMethod.GET, requestProperties, getTimeValue(ConfigurationConstants.KEY_HTTPCONNECTION_CONNECT_TIMEOUT), getTimeValue(ConfigurationConstants.KEY_HTTPCONNECTION_READ_TIMEOUT));
     }
 
-    private int getTimeoutValue(final String key) {
-        int timeout = 0;
+    private int getTimeValue(final String key) {
+        int timeValue = 0;
         final String value = JNLPRuntime.getConfiguration().getProperty(key);
         if (value != null && !value.trim().isEmpty()) {
             try {
-                timeout = Integer.parseInt(value);
+                timeValue = Integer.parseInt(value);
             } catch (NumberFormatException e) {
                 LOG.error("Could not parse {} with value '{}' - reason {}", key, value, e.getMessage());
             }
         }
-        return timeout;
+        return timeValue;
     }
 
     private long tryDownloading(final DownloadDetails downloadDetails) throws IOException {

@@ -34,6 +34,7 @@ import net.sourceforge.jnlp.runtime.ApplicationInstance;
 import net.sourceforge.jnlp.runtime.JNLPRuntime;
 import net.sourceforge.jnlp.services.InstanceExistsException;
 import net.sourceforge.jnlp.services.ServiceUtil;
+import net.sourceforge.jnlp.util.UrlUtils;
 
 import javax.imageio.ImageIO;
 import javax.swing.text.html.parser.ParserDelegator;
@@ -317,7 +318,7 @@ public class Launcher {
             }
             if (!isLocal && haveHref) {
                 //this is case when remote file have href to different file
-                if (!location.equals(file.getSourceLocation())) {
+                if (!UrlUtils.equalUrls(location, file.getSourceLocation())) {
                     //mark local true, so the following condition will be true and
                     //new jnlp file will be downloaded
                     isLocal = true;

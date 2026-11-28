@@ -1,4 +1,4 @@
-/* 
+/*
  Copyright (C) 2008 Red Hat, Inc.
 
  This file is part of IcedTea.
@@ -78,7 +78,7 @@ public class MissingALACAttributePanel extends SecurityDialogPanel implements  R
     private final static Logger LOG = LoggerFactory.getLogger(MissingALACAttributePanel.class);
 
     private RememberPanel rememberPanel;
-            
+
     public MissingALACAttributePanel(SecurityDialog x, String title, String codebase, String remoteUrls) {
         super(x);
         try {
@@ -145,11 +145,11 @@ public class MissingALACAttributePanel extends SecurityDialogPanel implements  R
         add(topPanel);
         add(infoPanel);
         add(buttonPanel);
-        
-        
+
+
         add(rememberPanel);
     }
-        
+
      @Override
     public RememberPanelResult getRememberAction() {
         return rememberPanel.getRememberAction();
@@ -160,12 +160,12 @@ public class MissingALACAttributePanel extends SecurityDialogPanel implements  R
         return parent.getValue();
     }
 
-   
+
     @Override
     public JNLPFile getFile() {
         return parent.getFile();
     }
-    
+
     @Override
     public DialogResult readValue(String s) {
         return YesNo.readValue(s);

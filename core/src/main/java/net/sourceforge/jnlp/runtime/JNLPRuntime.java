@@ -616,6 +616,22 @@ public class JNLPRuntime {
     }
 
     /**
+     * Returns the Security Dialog Message Handler.
+     * @return SecurityDialogMessageHandler
+     */
+    public static SecurityDialogMessageHandler getSecurityDialogMessageHandler() {
+        return securityDialogMessageHandler;
+    }
+
+    /**
+     * Sets the Security Dialog Message Handler.
+     * @param securityDialogMessageHandler handler for Security Dialog messages
+     */
+    public static void setSecurityDialogMessageHandler(final SecurityDialogMessageHandler securityDialogMessageHandler) {
+        JNLPRuntime.securityDialogMessageHandler = securityDialogMessageHandler;
+    }
+
+    /**
      * Sets the default download indicator.
      *
      * @param indicator where to show progress
@@ -824,10 +840,17 @@ public class JNLPRuntime {
         return pluginDebug;
     }
 
-    public static <T> T exit(int i) {
-        waitForExceptionDialogsToBeClosed();
+    public static <T> T exit(int i, boolean waitToCloseExceptionDialogs) {
+        LOG.debug("JNLPRuntime,exit()");
+        if (waitToCloseExceptionDialogs) {
+            waitForExceptionDialogsToBeClosed();
+        }
         System.exit(i);
         return null;
+    }
+
+    public static <T> T exit(int i) {
+        return exit(i, true);
     }
 
     public static void waitForExceptionDialogsToBeClosed() {
