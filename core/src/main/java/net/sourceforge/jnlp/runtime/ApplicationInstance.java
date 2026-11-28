@@ -16,19 +16,20 @@
 
 package net.sourceforge.jnlp.runtime;
 
-import net.adoptopenjdk.icedteaweb.jnlp.element.resource.ExtensionDesc;
+import net.adoptopenjdk.icedteaweb.StringUtils;
 import net.adoptopenjdk.icedteaweb.classloader.JnlpApplicationClassLoader;
 import net.adoptopenjdk.icedteaweb.classloader.PartExtractor;
 import net.adoptopenjdk.icedteaweb.classloader.PartsHandler;
+import net.adoptopenjdk.icedteaweb.jnlp.element.resource.ExtensionDesc;
 import net.adoptopenjdk.icedteaweb.jnlp.element.resource.PropertyDesc;
 import net.adoptopenjdk.icedteaweb.jnlp.element.security.ApplicationEnvironment;
 import net.adoptopenjdk.icedteaweb.logging.Logger;
 import net.adoptopenjdk.icedteaweb.logging.LoggerFactory;
-import net.adoptopenjdk.icedteaweb.xmlparser.ParseException;
 import net.adoptopenjdk.icedteaweb.resources.DefaultResourceTrackerFactory;
 import net.adoptopenjdk.icedteaweb.resources.ResourceTracker;
 import net.adoptopenjdk.icedteaweb.resources.ResourceTrackerFactory;
 import net.adoptopenjdk.icedteaweb.security.PermissionsManager;
+import net.adoptopenjdk.icedteaweb.xmlparser.ParseException;
 import net.sourceforge.jnlp.JNLPFile;
 import net.sourceforge.jnlp.JNLPFileFactory;
 import net.sourceforge.jnlp.LaunchException;
@@ -47,7 +48,10 @@ import java.security.PrivilegedAction;
 import java.security.ProtectionDomain;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.jar.Attributes;
 import java.util.stream.Stream;
 
@@ -68,7 +72,16 @@ public class ApplicationInstance {
 
     private static final String DEPLOYMENT_SYSPROP = "deployment.javaws";
     private static final String DEPLOYMENT_SYSPROP_VALUE = "IcedTea-Web";
-    public static final String IGNORE_JNLP_RESOURCE_PROPERTIES = "ignoreJnlpResourceProperties";
+    public static final String BLACKLIST_FOR_JNLP_PROPERTIES = "blacklistForJnlpProperties";
+    public static final String BLACKLISTED_PROPERTIES_SEPARATOR = "=";
+
+    public static Set<String> getBlackListedJnlpProperties() {
+        final String blackListedProprtiesString = System.getenv(BLACKLIST_FOR_JNLP_PROPERTIES);
+        if (StringUtils.isBlank(blackListedProprtiesString)) {
+            return Collections.emptySet();
+        }
+        return new HashSet<>(Arrays.asList(blackListedProprtiesString.split(BLACKLISTED_PROPERTIES_SEPARATOR)));
+    }
 
     // todo: should attempt to unload the environment variables
     // installed by the application.
@@ -165,9 +178,6 @@ public class ApplicationInstance {
     }
 
     private void setSystemPropertiesFromJnlp() {
-        if ("true".equalsIgnoreCase(System.getenv(IGNORE_JNLP_RESOURCE_PROPERTIES)))  {
-            return;
-        }
         final List<PropertyDesc> props = collectPropertiesFromJnlpHierarchy(new ArrayList<>(), file);
 
         if (!(props.size() == 0)) {
@@ -177,9 +187,11 @@ public class ApplicationInstance {
             final AccessControlContext acc = new AccessControlContext(new ProtectionDomain[]{pd});
 
             final PrivilegedAction<Object> setPropertiesAction = () -> {
+                final Set<String> blackListedJnlpProperties = getBlackListedJnlpProperties();
                 for (PropertyDesc propDesc : props) {
-                    LOG.debug("Setting System Property {} with value {}", propDesc.getKey(), propDesc.getValue());
-                    System.setProperty(propDesc.getKey(), propDesc.getValue());
+                    if (!blackListedJnlpProperties.contains(propDesc.getKey())) {
+                        setSystemProperty(propDesc);
+                    }
                 }
                 return null;
             };
@@ -192,6 +204,11 @@ public class ApplicationInstance {
     private void installShortcutsIfRequested() {
         final DeploymentConfiguration configuration = JNLPRuntime.getConfiguration();
         JNLPRuntime.getExtensionPoint().createMenuAndDesktopIntegration(configuration).addMenuAndDesktopEntries(file);
+    }
+
+    private void setSystemProperty(PropertyDesc propDesc) {
+        LOG.debug("Setting System Property {} with value {}", propDesc.getKey(), propDesc.getValue());
+        System.setProperty(propDesc.getKey(), propDesc.getValue());
     }
 
     /**

@@ -113,6 +113,8 @@ public interface ConfigurationConstants {
 
     String KEY_SECURITY_JSSE_HOSTMISMATCH_WARNING = "deployment.security.jsse.hostmismatch.warning";
 
+    String KEY_NOSECURITY ="deployment.nosecurity";  // same as -nosecurity cmd line arg
+
     /**
      * Boolean. Only show security prompts to user if true
      */
@@ -199,6 +201,8 @@ public interface ConfigurationConstants {
     String KEY_ENABLE_LOGGING_TOFILE = "deployment.log.file";
 
     String KEY_ENABLE_APPLICATION_LOGGING_TOFILE = "deployment.log.file.clientapp"; //also client app will log to its separate file
+
+    String KEY_ENABLE_APPLICATION_LOGGING_TOCONSOLE = "deployment.log.console.clientapp";
 
     String KEY_ENABLE_LEGACY_LOGBASEDFILELOG = "deployment.log.file.legacylog";
 
@@ -306,4 +310,5 @@ public interface ConfigurationConstants {
     String KEY_HTTPCONNECTION_CONNECT_TIMEOUT = "deployment.connection.connectTimeout";
     String KEY_HTTPCONNECTION_READ_TIMEOUT = "deployment.connection.readTimeout";
     String KEY_HTTPCONNECTION_REQUEST_INTERVAL = "deployment.connection.request.interval";
+
 }
