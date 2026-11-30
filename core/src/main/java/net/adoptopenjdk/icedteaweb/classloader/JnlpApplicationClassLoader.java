@@ -39,9 +39,10 @@ public class JnlpApplicationClassLoader extends URLClassLoader {
     }
 
     private boolean loadMoreJars(final String name, final String reason) {
-        final boolean result = jarProvider.loadMoreJars(name).stream()
-                .peek(this::addJar)
-                .count() > 0;
+        // do not use stream().peek(...).count() here: since Java 9 count() may skip the pipeline (and thus peek)
+        final List<LoadableJar> jars = jarProvider.loadMoreJars(name);
+        jars.forEach(this::addJar);
+        final boolean result = !jars.isEmpty();
 
         if (result) {
             LOG.debug("loaded more jars because of {} for {}", reason, name);

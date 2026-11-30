@@ -70,7 +70,6 @@ public class BasicClassloaderIntegrationTests {
     public void testLoadClassFromLazyJar() throws Exception {
         //given
         final DummyPartsHandler partsHandler = createDummyPartsHandlerFor("integration-app-2.jnlp");
-        ;
 
         //when
         final ClassLoader classLoader = createAndInitClassloader(partsHandler);
