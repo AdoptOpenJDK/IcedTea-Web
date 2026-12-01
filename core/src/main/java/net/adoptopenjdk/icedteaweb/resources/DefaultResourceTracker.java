@@ -25,6 +25,7 @@ import net.sourceforge.jnlp.DownloadOptions;
 import net.sourceforge.jnlp.cache.CacheUtil;
 import net.sourceforge.jnlp.config.ConfigurationConstants;
 import net.sourceforge.jnlp.runtime.JNLPRuntime;
+import net.sourceforge.jnlp.util.UrlKey;
 import net.sourceforge.jnlp.util.UrlUtils;
 
 import javax.jnlp.DownloadServiceListener;
@@ -99,7 +100,7 @@ public class DefaultResourceTracker implements ResourceTracker {
     /**
      * the resources known about by this resource tracker
      */
-    private final Map<URL, Resource> resources = new HashMap<>();
+    private final Map<UrlKey, Resource> resources = new HashMap<>();
 
     /**
      * whether to download parts before requested
@@ -155,11 +156,14 @@ public class DefaultResourceTracker implements ResourceTracker {
      */
     public void addResource(URL location, final VersionString version, final UpdatePolicy updatePolicy) {
         Assert.requireNonNull(location, "location");
-        LOG.debug("Will add resource at location '{}'", location);
+        LOG.debug("Create resource for '{}'", location);
 
         final URL normalizedLocation = normalizeUrlQuietly(location);
+        if (!location.toString().equals(normalizedLocation.toString())) {
+            LOG.debug("Normalized location {} -> {}", location, normalizedLocation);
+        }
+
         final Resource resource = createOrGetResource(normalizedLocation, version, downloadOptions, updatePolicy);
-        LOG.debug("Will add resource '{}'", resource.getSimpleName());
         if (addToResources(resource)) {
             startDownloadingIfPrefetch(resource);
         }
@@ -170,25 +174,28 @@ public class DefaultResourceTracker implements ResourceTracker {
      */
     private boolean addToResources(Resource resource) {
         synchronized (resources) {
-            final Resource existingResource = resources.get(resource.getLocation());
+            final UrlKey urlKey = new UrlKey(resource.getLocation());
+            final Resource existingResource = resources.get(urlKey);
 
             if (existingResource == null) {
-                resources.put(resource.getLocation(), resource);
-            } else {
-                final VersionString newVersion = resource.getRequestVersion();
-                final VersionString existingVersion = existingResource.getRequestVersion();
-                if (!Objects.equals(existingVersion, newVersion)) {
-                    throw new IllegalStateException("Found two resources with location '" + resource.getLocation() +
-                            "' but different versions '" + newVersion + "' - '" + existingVersion + "'");
-                }
+                resources.put(urlKey, resource);
+                return true;
             }
 
-            return existingResource == null;
+            final VersionString newVersion = resource.getRequestVersion();
+            final VersionString existingVersion = existingResource.getRequestVersion();
+            if (!Objects.equals(existingVersion, newVersion)) {
+                throw new IllegalStateException("Found two resources with location '" + resource.getLocation() +
+                        "' but different versions '" + newVersion + "' - '" + existingVersion + "'");
+            }
+
+            return false;
         }
     }
 
     private void startDownloadingIfPrefetch(Resource resource) {
         if (prefetch && !resource.isComplete() && !resource.isBeingProcessed()) {
+            LOG.debug("Prefetching resource {}", resource.getSimpleName());
             triggerDownloadFor(resource, createSingletonDaemonThreadPool());
         }
     }
@@ -342,7 +349,7 @@ public class DefaultResourceTracker implements ResourceTracker {
     private Optional<Resource> getOptionalResource(URL location) {
         final URL normalizedLocation = normalizeUrlQuietly(location);
         synchronized (resources) {
-            return Optional.ofNullable(resources.get(normalizedLocation));
+            return Optional.ofNullable(resources.get(new UrlKey(normalizedLocation)));
         }
     }
 
@@ -356,8 +363,7 @@ public class DefaultResourceTracker implements ResourceTracker {
             return;
         }
 
-        final int configuredThreadCount = Integer.parseInt(JNLPRuntime.getConfiguration().getProperty(ConfigurationConstants.KEY_PARALLEL_RESOURCE_DOWNLOAD_COUNT));
-        final int threadCount = Math.min(configuredThreadCount, resources.length);
+        final int threadCount = Math.min(getConfiguredThreadCount(), resources.length);
         final ExecutorService downloadExecutor = createFixedDaemonThreadPool(threadCount);
         try {
             final List<Future<Resource>> futures = Arrays.stream(resources)
@@ -375,8 +381,17 @@ public class DefaultResourceTracker implements ResourceTracker {
         }
     }
 
+    private int getConfiguredThreadCount() {
+        try {
+            final String configValue = JNLPRuntime.getConfiguration().getProperty(ConfigurationConstants.KEY_PARALLEL_RESOURCE_DOWNLOAD_COUNT);
+            return Integer.parseInt(configValue);
+        } catch (Exception e) {
+            return ConfigurationConstants.DEFAULT_PARALLEL_RESOURCE_DOWNLOAD_COUNT;
+        }
+    }
+
     private Future<Resource> triggerDownloadFor(Resource resource, final Executor downloadExecutor) {
-        return ResourceHandler.putIntoCache(resource, downloadExecutor);
+        return resource.putIntoCache(downloadExecutor);
     }
 
     public void addDownloadListener(final URL resourceUrl, URL[] allResources, final DownloadServiceListener listener) {

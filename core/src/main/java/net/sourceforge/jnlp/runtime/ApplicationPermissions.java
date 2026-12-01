@@ -1,5 +1,6 @@
 package net.sourceforge.jnlp.runtime;
 
+import net.sourceforge.jnlp.util.UrlKey;
 import net.adoptopenjdk.icedteaweb.Assert;
 import net.adoptopenjdk.icedteaweb.http.CloseableConnection;
 import net.adoptopenjdk.icedteaweb.http.ConnectionFactory;
@@ -37,6 +38,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import static net.adoptopenjdk.icedteaweb.security.PermissionsManager.getSandBoxPermissions;
 import static sun.security.util.SecurityConstants.FILE_READ_ACTION;
@@ -52,7 +54,7 @@ public class ApplicationPermissions {
      * classloading threads. See loadClass(String) and
      * CodebaseClassLoader.findClassNonRecursive(String).
      */
-    private final Map<URL, SecurityDesc> jarLocationSecurityMap = Collections.synchronizedMap(new HashMap<>());
+    private final Map<UrlKey, SecurityDesc> jarLocationSecurityMap = Collections.synchronizedMap(new HashMap<>());
 
     /**
      * the permissions for the cached jar files
@@ -64,7 +66,7 @@ public class ApplicationPermissions {
      */
     private final List<Permission> runtimePermissions = new ArrayList<>();
 
-    private final Set<URL> alreadyTried = Collections.synchronizedSet(new HashSet<>());
+    private final Set<UrlKey> alreadyTried = Collections.synchronizedSet(new HashSet<>());
 
     public ApplicationPermissions(final ResourceTracker tracker) {
         this.tracker = tracker;
@@ -80,6 +82,7 @@ public class ApplicationPermissions {
     public void addReadPermissionsForAllJars(final ResourcesDesc resources) {
 
         JARDesc[] jars = resources.getJARs();
+        int counter = 0;
         for (JARDesc jar : jars) {
             Permission p = getReadPermission(jar.getLocation());
 
@@ -87,9 +90,11 @@ public class ApplicationPermissions {
                 LOG.info("Unable to add permission for {}", jar.getLocation());
             } else {
                 resourcePermissions.add(p);
-                LOG.info("Permission added: {}", p.toString());
+                LOG.debug("Permission added: {}", p.toString());
+                counter++;
             }
         }
+        LOG.info("Added permissions for {} jars", counter);
     }
 
     public void addReadPermissionForJar(final URL location) {
@@ -151,15 +156,19 @@ public class ApplicationPermissions {
     }
 
     public void addSecurityForJarLocation(final URL location, SecurityDesc securityDesc) {
-        jarLocationSecurityMap.put(location, securityDesc);
+        jarLocationSecurityMap.put(new UrlKey(location), securityDesc);
     }
 
     public SecurityDesc getSecurityForJarLocation(final URL location) {
-        return jarLocationSecurityMap.get(location);
+        return jarLocationSecurityMap.get(new UrlKey(location));
     }
 
-    public Set<URL> getAllJarLocations() {
-        return jarLocationSecurityMap.keySet();
+    public List<URL> getAllJarLocations() {
+        synchronized (jarLocationSecurityMap) {
+            return jarLocationSecurityMap.keySet().stream()
+                    .map(UrlKey::getUrl)
+                    .collect(Collectors.toList());
+        }
     }
 
     public AccessControlContext getAccessControlContextForClassLoading(final JNLPFile file, final List<URL> codeBaseLoaderUrls) {
@@ -197,15 +206,16 @@ public class ApplicationPermissions {
     }
 
     private SecurityDesc getCodeSourceSecurity(final URL source) {
-        final SecurityDesc storedValue = jarLocationSecurityMap.get(source);
+        final UrlKey sourceKey = new UrlKey(source);
+        final SecurityDesc storedValue = jarLocationSecurityMap.get(sourceKey);
         if (storedValue == null) {
             synchronized (alreadyTried) {
-                if (!alreadyTried.contains(source)) {
-                    alreadyTried.add(source);
+                if (!alreadyTried.contains(sourceKey)) {
+                    alreadyTried.add(sourceKey);
                     // FIXME: try to load the jar which is requesting the permissions, but was NOT downloaded by standard way
                     LOG.info("Application is trying to get permissions for {}, which was not added by standard way. Trying to download and verify!", source.toString());
                     try {
-                        final SecurityDesc newValue = jarLocationSecurityMap.get(source);
+                        final SecurityDesc newValue = jarLocationSecurityMap.get(sourceKey);
                         if (newValue != null) {
                             return newValue;
                         }

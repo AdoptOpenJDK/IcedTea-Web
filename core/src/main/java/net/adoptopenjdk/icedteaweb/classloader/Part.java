@@ -1,5 +1,6 @@
 package net.adoptopenjdk.icedteaweb.classloader;
 
+import net.sourceforge.jnlp.util.UrlKey;
 import net.adoptopenjdk.icedteaweb.jnlp.element.resource.JARDesc;
 import net.adoptopenjdk.icedteaweb.jnlp.element.resource.PackageDesc;
 import net.adoptopenjdk.icedteaweb.jnlp.version.VersionString;
@@ -105,7 +106,15 @@ public class Part {
 
     public boolean containsJar(final URL ref, final VersionString version) {
         return jars.stream().anyMatch(jarDesc ->
-                Objects.equals(jarDesc.getLocation(), ref) && Objects.equals(jarDesc.getVersion(), version)
+                isSameLocation(jarDesc.getLocation(), ref) && Objects.equals(jarDesc.getVersion(), version)
         );
+    }
+
+    private static boolean isSameLocation(final URL location, final URL other) {
+        if (location == null || other == null) {
+            return location == other;
+        }
+        // do not use URL.equals() as it may resolve the host names
+        return new UrlKey(location).equals(new UrlKey(other));
     }
 }

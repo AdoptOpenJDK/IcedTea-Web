@@ -1,5 +1,6 @@
 package net.adoptopenjdk.icedteaweb.classloader;
 
+import net.sourceforge.jnlp.util.UrlKey;
 import net.adoptopenjdk.icedteaweb.StringUtils;
 import net.adoptopenjdk.icedteaweb.classloader.JnlpApplicationClassLoader.JarProvider;
 import net.adoptopenjdk.icedteaweb.classloader.JnlpApplicationClassLoader.LoadableJar;
@@ -45,7 +46,7 @@ public class PartsHandler implements JarProvider, PartsCache {
     private final Set<Part> downloadedParts = new HashSet<>();
     private final Set<Part> loadedByClassloaderParts = new HashSet<>();
 
-    private final Map<URL, Lock> resourceDownloadLocks = new HashMap<>();
+    private final Map<UrlKey, Lock> resourceDownloadLocks = new HashMap<>();
 
     private final ResourceTracker tracker;
     private final ApplicationTrustValidator trustValidator;
@@ -214,7 +215,7 @@ public class PartsHandler implements JarProvider, PartsCache {
     }
 
     private synchronized Lock getOrCreateLock(final URL resourceUrl) {
-        return resourceDownloadLocks.computeIfAbsent(resourceUrl, url -> new ReentrantLock());
+        return resourceDownloadLocks.computeIfAbsent(new UrlKey(resourceUrl), url -> new ReentrantLock());
     }
 
     //Methods that are needed for JNLP DownloadService interface

@@ -1,5 +1,6 @@
 package net.adoptopenjdk.icedteaweb.classloader;
 
+import net.sourceforge.jnlp.util.UrlKey;
 import java.net.URL;
 import java.util.Objects;
 
@@ -19,13 +20,20 @@ public class Extension {
         if (this == o) return true;
         if (o == null || getClass() != o.getClass()) return false;
         final Extension extension = (Extension) o;
-        return Objects.equals(extensionLocation, extension.extensionLocation) &&
+        return Objects.equals(locationKey(), extension.locationKey()) &&
                 Objects.equals(version, extension.version);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(extensionLocation, version);
+        return Objects.hash(locationKey(), version);
+    }
+
+    /**
+     * Do not use {@link URL#equals(Object)} and {@link URL#hashCode()} as they may resolve the host names.
+     */
+    private UrlKey locationKey() {
+        return extensionLocation == null ? null : new UrlKey(extensionLocation);
     }
 
     @Override
