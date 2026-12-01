@@ -20,7 +20,6 @@ import net.adoptopenjdk.icedteaweb.StringUtils;
 import net.adoptopenjdk.icedteaweb.classloader.JnlpApplicationClassLoader;
 import net.adoptopenjdk.icedteaweb.classloader.PartExtractor;
 import net.adoptopenjdk.icedteaweb.classloader.PartsHandler;
-import net.adoptopenjdk.icedteaweb.jnlp.element.resource.ExtensionDesc;
 import net.adoptopenjdk.icedteaweb.jnlp.element.resource.PropertyDesc;
 import net.adoptopenjdk.icedteaweb.jnlp.element.security.ApplicationEnvironment;
 import net.adoptopenjdk.icedteaweb.logging.Logger;
@@ -29,7 +28,6 @@ import net.adoptopenjdk.icedteaweb.resources.DefaultResourceTrackerFactory;
 import net.adoptopenjdk.icedteaweb.resources.ResourceTracker;
 import net.adoptopenjdk.icedteaweb.resources.ResourceTrackerFactory;
 import net.adoptopenjdk.icedteaweb.security.PermissionsManager;
-import net.adoptopenjdk.icedteaweb.xmlparser.ParseException;
 import net.sourceforge.jnlp.JNLPFile;
 import net.sourceforge.jnlp.JNLPFileFactory;
 import net.sourceforge.jnlp.LaunchException;
@@ -92,6 +90,7 @@ public class ApplicationInstance {
     private final PartsHandler partsHandler;
     private final JnlpApplicationClassLoader loader;
     private final ApplicationPermissions applicationPermissions;
+    private final List<JNLPFile> extensionJnlpFiles;
 
     /**
      * whether the application has stopped running
@@ -123,6 +122,7 @@ public class ApplicationInstance {
         final JNLPFileFactory fileFactory = new JNLPFileFactory();
         final PartExtractor extractor = new PartExtractor(file, fileFactory);
 
+        this.extensionJnlpFiles = extractor.getExtensionJnlpFiles();
         this.partsHandler = new PartsHandler(extractor.getParts(), file, tracker);
         this.loader = new JnlpApplicationClassLoader(partsHandler);
 
@@ -178,7 +178,7 @@ public class ApplicationInstance {
     }
 
     private void setSystemPropertiesFromJnlp() {
-        final List<PropertyDesc> props = collectPropertiesFromJnlpHierarchy(new ArrayList<>(), file);
+        final List<PropertyDesc> props = collectPropertiesFromJnlpHierarchy();
 
         if (!(props.size() == 0)) {
             final CodeSource cs = new CodeSource(null, (java.security.cert.Certificate[]) null);
@@ -201,14 +201,28 @@ public class ApplicationInstance {
         }
     }
 
-    private void installShortcutsIfRequested() {
-        final DeploymentConfiguration configuration = JNLPRuntime.getConfiguration();
-        JNLPRuntime.getExtensionPoint().createMenuAndDesktopIntegration(configuration).addMenuAndDesktopEntries(file);
-    }
-
     private void setSystemProperty(PropertyDesc propDesc) {
         LOG.debug("Setting System Property {} with value {}", propDesc.getKey(), propDesc.getValue());
         System.setProperty(propDesc.getKey(), propDesc.getValue());
+    }
+
+    /**
+     * Collects properties from the full hierarchy of JNLP files
+     * (the JNLP file of this application and all its extension JNLP files).
+     *
+     * @return a list of properties collected from the full hierarchy of JNLP files
+     */
+    private List<PropertyDesc> collectPropertiesFromJnlpHierarchy() {
+        final List<PropertyDesc> props = new ArrayList<>(Arrays.asList(file.getResources().getProperties()));
+        for (JNLPFile extensionFile : extensionJnlpFiles) {
+            props.addAll(Arrays.asList(extensionFile.getResources().getProperties()));
+        }
+        return props;
+    }
+
+    private void installShortcutsIfRequested() {
+        final DeploymentConfiguration configuration = JNLPRuntime.getConfiguration();
+        JNLPRuntime.getExtensionPoint().createMenuAndDesktopIntegration(configuration).addMenuAndDesktopEntries(file);
     }
 
     /**
@@ -316,29 +330,5 @@ public class ApplicationInstance {
         }
 
         return null;
-    }
-    /**
-     * Collects properties from the full hierarchy of JNLP files
-     *
-     * @param props a list of all properties collected so far
-     * @param jnlpFile the current tip of the jnlp hierarchy
-     * @return a list of properties collected from the full hierarchy of JNLP files
-     */
-    private List<PropertyDesc> collectPropertiesFromJnlpHierarchy(List<PropertyDesc> props, JNLPFile jnlpFile) {
-        // Collect properties from the current jnlp file
-        props.addAll(Arrays.asList(jnlpFile.getResources().getProperties()));
-        for (ExtensionDesc ext : jnlpFile.getResources().getExtensions()) {
-            // Recursively look for extension jnlp files to collect their properties
-            try {
-                ext.resolve();
-                JNLPFile extFile = ext.getJNLPFile();
-                if (extFile != null) {
-                    collectPropertiesFromJnlpHierarchy(props, extFile);
-                }
-            } catch (ParseException | IOException e) {
-                LOG.debug("Could not resolve JNLP file {} (declared properties won't be set): {} ", ext.getName(),  e.getMessage());
-            }
-        }
-        return props;
     }
 }

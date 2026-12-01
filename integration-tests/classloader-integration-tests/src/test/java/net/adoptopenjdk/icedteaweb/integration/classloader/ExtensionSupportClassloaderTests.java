@@ -2,14 +2,22 @@ package net.adoptopenjdk.icedteaweb.integration.classloader;
 
 import net.adoptopenjdk.icedteaweb.classloader.JnlpApplicationClassLoader;
 import net.adoptopenjdk.icedteaweb.classloader.PartsHandler;
+import net.adoptopenjdk.icedteaweb.jnlp.element.resource.PropertyDesc;
+import net.sourceforge.jnlp.JNLPFile;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.RepeatedTest;
+
+import java.util.Arrays;
+import java.util.List;
+import java.util.stream.Collectors;
 
 import static net.adoptopenjdk.icedteaweb.integration.classloader.ClassloaderTestUtils.CLASS_A;
 import static net.adoptopenjdk.icedteaweb.integration.classloader.ClassloaderTestUtils.CLASS_B;
 import static net.adoptopenjdk.icedteaweb.integration.classloader.ClassloaderTestUtils.JAR_1;
 import static net.adoptopenjdk.icedteaweb.integration.classloader.ClassloaderTestUtils.JAR_2;
 import static net.adoptopenjdk.icedteaweb.integration.classloader.ClassloaderTestUtils.createDummyPartsHandlerFor;
+import static net.adoptopenjdk.icedteaweb.integration.classloader.ClassloaderTestUtils.createFile;
+import static net.adoptopenjdk.icedteaweb.integration.classloader.ClassloaderTestUtils.createFor;
 
 public class ExtensionSupportClassloaderTests {
 
@@ -120,6 +128,29 @@ public class ExtensionSupportClassloaderTests {
         Assertions.assertTrue(partsHandler.hasTriedToDownload(JAR_2));
     }
 
+
+    /**
+     * All (nested) extension JNLPs are provided in depth-first order so their properties can be applied
+     */
+    @RepeatedTest(10)
+    public void testExtensionJnlpFilesAreProvided() throws Exception {
+        //given
+        final JNLPFile jnlpFile = createFile("integration-app-26.jnlp");
+
+        //when
+        final List<JNLPFile> extensionFiles = createFor(jnlpFile).getExtensionJnlpFiles();
+
+        //than
+        Assertions.assertEquals(2, extensionFiles.size());
+        Assertions.assertEquals(Arrays.asList("extension.property"), propertyNames(extensionFiles.get(0)));
+        Assertions.assertEquals(Arrays.asList("nested.extension.property"), propertyNames(extensionFiles.get(1)));
+    }
+
+    private static List<String> propertyNames(final JNLPFile file) {
+        return Arrays.stream(file.getResources().getProperties())
+                .map(PropertyDesc::getKey)
+                .collect(Collectors.toList());
+    }
 
     private ClassLoader createAndInitClassloader(PartsHandler partsHandler) {
         final JnlpApplicationClassLoader classLoader = new JnlpApplicationClassLoader(partsHandler);

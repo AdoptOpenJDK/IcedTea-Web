@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<jnlp spec="6.0+" codebase=".">
+    <information>
+        <title>Extension</title>
+        <vendor>AdoptOpenJDK</vendor>
+    </information>
+    <resources>
+        <property name="extension.property" value="extension"/>
+        <jar href="classloader-integration-tests-module-1.jar"/>
+        <extension href="integration-app-26-nested-extension.jnlp"/>
+    </resources>
+    <component-desc/>
+</jnlp>

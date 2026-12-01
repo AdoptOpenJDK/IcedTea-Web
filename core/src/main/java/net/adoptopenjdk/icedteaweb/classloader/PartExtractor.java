@@ -11,7 +11,10 @@ import net.sourceforge.jnlp.JNLPFileFactory;
 
 import java.net.URL;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
@@ -41,8 +44,12 @@ public class PartExtractor {
     private final Part defaultEagerPart;
     private final Part defaultLazyPart;
 
+    private final JNLPFile rootFile;
+    private final Map<ExtensionDesc, JNLPFile> extensionFiles = Collections.synchronizedMap(new IdentityHashMap<>());
+
     public PartExtractor(final JNLPFile jnlpFile, JNLPFileFactory jnlpFileFactory) {
         this.jnlpFileFactory = jnlpFileFactory;
+        this.rootFile = jnlpFile;
 
         this.defaultEagerPart = new Part();
         parts.add(defaultEagerPart);
@@ -56,6 +63,27 @@ public class PartExtractor {
 
     public List<Part> getParts() {
         return unmodifiableList(parts);
+    }
+
+    /**
+     * @return all extension JNLP files which have been loaded during the extraction.
+     * The files are returned in depth-first order of the extension hierarchy, starting at the root JNLP file.
+     * The root JNLP file itself is not part of the result.
+     */
+    public List<JNLPFile> getExtensionJnlpFiles() {
+        final List<JNLPFile> result = new ArrayList<>();
+        collectExtensionJnlpFiles(rootFile, result);
+        return unmodifiableList(result);
+    }
+
+    private void collectExtensionJnlpFiles(final JNLPFile jnlpFile, final List<JNLPFile> result) {
+        for (ExtensionDesc extension : jnlpFile.getJnlpResources().getExtensions()) {
+            final JNLPFile extensionFile = extensionFiles.get(extension);
+            if (extensionFile != null) {
+                result.add(extensionFile);
+                collectExtensionJnlpFiles(extensionFile, result);
+            }
+        }
     }
 
     private void addJnlpFile(final JNLPFile jnlpFile, boolean isExtension) {
@@ -82,6 +110,7 @@ public class PartExtractor {
         return CompletableFuture.runAsync(() -> {
             try {
                 final JNLPFile jnlpFile = jnlpFileFactory.create(extension.getLocation(), extension.getVersion(), parent.getParserSettings());
+                extensionFiles.put(extension, jnlpFile);
                 addExtensionParts(parent, jnlpFile, extension.getDownloads());
                 addJnlpFile(jnlpFile, true);
             } catch (Exception e) {
