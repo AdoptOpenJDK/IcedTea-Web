@@ -1,4 +1,4 @@
-/*
+/* 
  Copyright (C) 2010 Red Hat, Inc.
 
  This file is part of IcedTea.
@@ -67,7 +67,7 @@ import java.io.InputStream;
 import java.lang.reflect.Field;
 import java.net.MalformedURLException;
 import java.net.URL;
-import java.util.HashSet;
+import java.util.ArrayList;
 
 @Ignore
 public class SecurityDialogsTest extends NoStdOutErrTest {
@@ -311,9 +311,9 @@ public class SecurityDialogsTest extends NoStdOutErrTest {
         //Assert.assertEquals(r.ea, r5);
         NamePassword r6 = Dialogs.showAuthenticationPrompt(null, 123456, null, null);
         Assert.assertEquals(r.np, r6);
-        boolean r7 = Dialogs.showMissingALACAttributePanel(crtJnlpF(), null, new HashSet<>());
+        boolean r7 = Dialogs.showMissingALACAttributePanel(crtJnlpF(), null, new ArrayList<>());
         Assert.assertEquals(r.b, r7);
-        boolean r8 = Dialogs.showMatchingALACAttributePanel(crtJnlpF(), url, new HashSet<>());
+        boolean r8 = Dialogs.showMatchingALACAttributePanel(crtJnlpF(), url, new ArrayList<>());
         Assert.assertEquals(r.b, r8);
         boolean r9 = Dialogs.showMissingPermissionsAttributeDialogue(crtJnlpF());
         Assert.assertEquals(r.b, r9);
@@ -333,9 +333,9 @@ public class SecurityDialogsTest extends NoStdOutErrTest {
         //Assert.assertEquals(r.ea, r5);
         NamePassword r6 = Dialogs.showAuthenticationPrompt(null, 123456, null, null);
         Assert.assertEquals(null, r6);
-        boolean r7 = Dialogs.showMissingALACAttributePanel(crtJnlpF(), null, new HashSet<>());
+        boolean r7 = Dialogs.showMissingALACAttributePanel(crtJnlpF(), null, new ArrayList<>());
         Assert.assertEquals(false, r7);
-        boolean r8 = Dialogs.showMatchingALACAttributePanel(crtJnlpF(), url, new HashSet<>());
+        boolean r8 = Dialogs.showMatchingALACAttributePanel(crtJnlpF(), url, new ArrayList<>());
         Assert.assertEquals(false, r8);
         boolean r9 = Dialogs.showMissingPermissionsAttributeDialogue(crtJnlpF());
         Assert.assertEquals(false, r9);
@@ -415,7 +415,7 @@ public class SecurityDialogsTest extends NoStdOutErrTest {
         }
         try {
             metcounter++;
-            Dialogs.showMatchingALACAttributePanel(crtJnlpF(), url, new HashSet<>());
+            Dialogs.showMatchingALACAttributePanel(crtJnlpF(), url, new ArrayList<>());
         } catch (NullPointerException ex) {
             npecounter++;
         }
@@ -535,10 +535,10 @@ public class SecurityDialogsTest extends NoStdOutErrTest {
     }
 
     //ending/missing spaces are important separators!
-    //if new rememberable interface implementation is added, then tests using this sentence should start to fail,
+    //if new rememberable interface implementation is added, then tests using this sentence should start to fail, 
     //and so this sentence should be updated for it
     private static final String versionLine= UnsignedAppletActionStorageImpl.versionPrefix +UnsignedAppletActionStorageImpl.currentVersion+"\n";
-
+     
     private static final String appletSecurityContent=versionLine+
             "MissingALACAttributePanel:A{YES};"
             + "MatchingALACAttributePanel:A{YES};"
@@ -550,9 +550,9 @@ public class SecurityDialogsTest extends NoStdOutErrTest {
             + ".* \\Q" + urlstr + "\\E ";
 
     private void runRememeberableClasses(ExpectedResults r) throws MalformedURLException {
-        boolean r7 = Dialogs.showMissingALACAttributePanel(crtJnlpF(), null, new HashSet<>());
+        boolean r7 = Dialogs.showMissingALACAttributePanel(crtJnlpF(), null, new ArrayList<>());
         Assert.assertEquals(r.b, r7);
-        boolean r8 = Dialogs.showMatchingALACAttributePanel(crtJnlpF(), url, new HashSet<>());
+        boolean r8 = Dialogs.showMatchingALACAttributePanel(crtJnlpF(), url, new ArrayList<>());
         Assert.assertEquals(r.b, r8);
         //skipping this one, ahrd to mock certVerifier
         // boolean r5 = testPartiallySignedBehaviour();

@@ -16,7 +16,7 @@ import java.awt.Font;
 import java.io.IOException;
 import java.net.URISyntaxException;
 import java.net.URL;
-import java.util.Set;
+import java.util.List;
 
 public class ReferencesPanel extends JPanel {
     private static final Logger LOG = LoggerFactory.getLogger(ReferencesPanel.class);
@@ -27,7 +27,7 @@ public class ReferencesPanel extends JPanel {
         createContent(null, htmlList);
     }
 
-    public ReferencesPanel(final String title, final Set<URL> urls) {
+    public ReferencesPanel(final String title, final List<URL> urls) {
         super(new BorderLayout());
         createContent(title, HtmlUtil.unorderedListOf(urls, 4));
     }

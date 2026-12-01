@@ -62,7 +62,6 @@ import java.nio.charset.StandardCharsets;
 import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
-import java.util.Set;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 
@@ -228,7 +227,7 @@ public class UrlUtils {
      * @param remoteUrls list of urls
      * @return String containing html item list of those urls
      */
-    public static String setOfUrlsToHtmlList(final Set<URL> remoteUrls) {
+    public static String setOfUrlsToHtmlList(final List<URL> remoteUrls) {
         return setOfUrlsToHtmlList(remoteUrls, 4);
     }
 

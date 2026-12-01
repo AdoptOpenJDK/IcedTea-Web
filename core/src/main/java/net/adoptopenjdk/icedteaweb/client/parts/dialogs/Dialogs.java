@@ -52,7 +52,7 @@ import java.awt.Component;
 import java.awt.Window;
 import java.net.URL;
 import java.security.cert.X509Certificate;
-import java.util.Set;
+import java.util.List;
 
 /**
  * <p>
@@ -127,14 +127,14 @@ public class Dialogs {
     /**
      * see {@link DialogFactory#showMissingALACAttributePanel(JNLPFile, URL, Set)}
      */
-    public static boolean showMissingALACAttributePanel(JNLPFile file, URL codeBase, Set<URL> remoteUrls) {
+    public static boolean showMissingALACAttributePanel(JNLPFile file, URL codeBase, List<URL> remoteUrls) {
         return getDialogs().showMissingALACAttributePanel(file, codeBase, remoteUrls);
     }
 
     /**
      * see {@link DialogFactory#showMatchingALACAttributePanel(JNLPFile, URL, Set)}.
      */
-    public static boolean showMatchingALACAttributePanel(JNLPFile file, URL documentBase, Set<URL> remoteUrls) {
+    public static boolean showMatchingALACAttributePanel(JNLPFile file, URL documentBase, List<URL> remoteUrls) {
         return getDialogs().showMatchingALACAttributePanel(file, documentBase, remoteUrls);
     }
 

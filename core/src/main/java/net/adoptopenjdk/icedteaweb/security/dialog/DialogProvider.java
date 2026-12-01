@@ -16,7 +16,6 @@ import java.net.URL;
 import java.security.cert.Certificate;
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 
 import static java.util.Optional.ofNullable;
 
@@ -111,12 +110,12 @@ public class DialogProvider {
         return dialog.showAndWait();
     }
 
-    public static RememberableResult<AllowDeny> showMissingALACAttributeDialog(final JNLPFile file, final Set<URL> locations) {
+    public static RememberableResult<AllowDeny> showMissingALACAttributeDialog(final JNLPFile file, final List<URL> locations) {
         final MissingALACAttributeDialog dialog = MissingALACAttributeDialog.create(file, locations);
         return dialog.showAndWait();
     }
 
-    public static RememberableResult<AllowDeny> showMatchingALACAttributeDialog(final JNLPFile file, final Set<URL> locations) {
+    public static RememberableResult<AllowDeny> showMatchingALACAttributeDialog(final JNLPFile file, final List<URL> locations) {
         final MatchingALACAttributeDialog dialog = MatchingALACAttributeDialog.create(file, locations);
         return dialog.showAndWait();
     }

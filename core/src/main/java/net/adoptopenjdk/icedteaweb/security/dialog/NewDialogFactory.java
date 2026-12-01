@@ -32,7 +32,6 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 
 import static net.adoptopenjdk.icedteaweb.security.dialog.result.AllowDeny.ALLOW;
 import static net.adoptopenjdk.icedteaweb.security.dialog.result.AllowDeny.DENY;
@@ -157,7 +156,7 @@ public class NewDialogFactory implements DialogFactory {
     }
 
     @Override
-    public boolean showMissingALACAttributePanel(final JNLPFile file, final URL codeBase, final Set<URL> locations) {
+    public boolean showMissingALACAttributePanel(final JNLPFile file, final URL codeBase, final List<URL> locations) {
         // On the only place where "codeBase" is handed in, it is done as file.getCodebase().
         // In the dialog this is checked by file.getNotNullProbableCodeBase() first, which makes
         // the handover of codebase obsolete here
@@ -173,7 +172,7 @@ public class NewDialogFactory implements DialogFactory {
     }
 
     @Override
-    public boolean showMatchingALACAttributePanel(final JNLPFile file, final URL documentBase, final Set<URL> locations) {
+    public boolean showMatchingALACAttributePanel(final JNLPFile file, final URL documentBase, final List<URL> locations) {
         // On the only place where "documentBase" is handed in, it is done as file.getCodebase().
         // In the dialog this is checked by file.getNotNullProbableCodeBase() first, which makes
         // the handover of codebase obsolete here

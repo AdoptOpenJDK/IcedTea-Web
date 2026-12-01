@@ -13,7 +13,7 @@ import java.awt.Component;
 import java.awt.Window;
 import java.net.URL;
 import java.security.cert.X509Certificate;
-import java.util.Set;
+import java.util.List;
 
 public interface DialogFactory {
 
@@ -73,9 +73,9 @@ public interface DialogFactory {
      */
     NamePassword showAuthenticationPrompt(String host, int port, String prompt, String type);
 
-    boolean showMissingALACAttributePanel(JNLPFile file, URL codeBase, Set<URL> remoteUrls);
+    boolean showMissingALACAttributePanel(JNLPFile file, URL codeBase, List<URL> remoteUrls);
 
-    boolean showMatchingALACAttributePanel(JNLPFile file, URL documentBase, Set<URL> remoteUrls);
+    boolean showMatchingALACAttributePanel(JNLPFile file, URL documentBase, List<URL> remoteUrls);
 
     boolean showMissingPermissionsAttributeDialogue(JNLPFile file);
 

@@ -380,11 +380,11 @@ public class ManifestAttributesChecker {
             att = null;
         }
 
-        final Set<URL> notOkResources = notOkUrls.stream()
+        final List<URL> notOkResources = notOkUrls.stream()
                 .flatMap(notOk -> usedUrls.get(notOk).stream())
                 .collect(Collectors.toSet()).stream()
                 .map(UrlKey::getUrl)
-                .collect(Collectors.toSet());
+                .collect(Collectors.toList());
 
         notOkResources.forEach(url -> LOG.warn("The resource '{}' is not from codebase '{}'", url, codebase));
 

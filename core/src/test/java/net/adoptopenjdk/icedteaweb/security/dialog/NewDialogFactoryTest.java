@@ -11,9 +11,9 @@ import java.net.MalformedURLException;
 import java.net.URL;
 import java.security.cert.X509Certificate;
 import java.util.Arrays;
-import java.util.HashSet;
+import java.util.ArrayList;
 import java.util.Locale;
-import java.util.Set;
+import java.util.List;
 
 import static net.sourceforge.jnlp.security.AccessType.CLIPBOARD_READ;
 import static net.sourceforge.jnlp.security.AccessType.CLIPBOARD_WRITE;
@@ -90,7 +90,7 @@ public class NewDialogFactoryTest {
 
     private void showMissingALACAttributeDialog() throws MalformedURLException {
         final URL codeBase = new URL("http://localhost/");
-        Set<URL> remoteUrls = new HashSet<>();
+        List<URL> remoteUrls = new ArrayList<>();
         remoteUrls.add(new URL("http:/differentlocation.com/one"));
         remoteUrls.add(new URL("http:/differentlocation.com/one/two"));
 
@@ -99,7 +99,7 @@ public class NewDialogFactoryTest {
 
     private void showMatchingALACAttributeDialog() throws MalformedURLException {
         final URL codeBase = new URL("http://localhost/");
-        Set<URL> remoteUrls = new HashSet<>();
+        List<URL> remoteUrls = new ArrayList<>();
         remoteUrls.add(new URL("http:/localhost/one"));
         remoteUrls.add(new URL("http:/localhost/one/two"));
 

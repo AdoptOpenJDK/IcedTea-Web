@@ -3,14 +3,14 @@ package net.adoptopenjdk.icedteaweb.client.util.html;
 import net.adoptopenjdk.icedteaweb.i18n.Translator;
 
 import java.net.URL;
+import java.util.Collection;
 import java.util.List;
-import java.util.Set;
 import java.util.stream.Collectors;
 
 public class HtmlUtil {
     private static final Translator TRANSLATOR = Translator.getInstance();
 
-    public static String unorderedListOf(Set<URL> namedUrls, int maxDisplayed) {
+    public static String unorderedListOf(Collection<URL> namedUrls, int maxDisplayed) {
         return unorderedListOf(namedUrls.stream()
                 .map(url -> NamedUrl.of(url.toString(), url))
                 .collect(Collectors.toList()), maxDisplayed);

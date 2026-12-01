@@ -8,7 +8,7 @@ import net.adoptopenjdk.icedteaweb.security.dialog.panel.ReferencesPanel;
 import net.sourceforge.jnlp.JNLPFile;
 
 import java.net.URL;
-import java.util.Set;
+import java.util.List;
 
 /**
  * Missing Application-Library-Allowable-Codebase (ALAC) Attribute Dialog. This dialog is shown if
@@ -25,13 +25,13 @@ public class MissingALACAttributeDialog extends MissingAttributeDialog {
     private static final Logger LOG = LoggerFactory.getLogger(MissingALACAttributeDialog.class);
     private static final Translator TRANSLATOR = Translator.getInstance();
 
-    private static Set<URL> locations;
+    private static List<URL> locations;
 
     public MissingALACAttributeDialog(final String message, final JNLPFile file) {
         super(message, file);
     }
 
-    public static MissingALACAttributeDialog create(final JNLPFile file, final Set<URL> locations) {
+    public static MissingALACAttributeDialog create(final JNLPFile file, final List<URL> locations) {
         MissingALACAttributeDialog.locations = locations;
         String message = createMessage(file.getTitle(), file.getNotNullProbableCodeBase());
         return new MissingALACAttributeDialog(message, file);
@@ -49,7 +49,7 @@ public class MissingALACAttributeDialog extends MissingAttributeDialog {
         gridBuilder.addComponentRow(createLocationList(locations));
     }
 
-    private static ReferencesPanel createLocationList(final Set<URL> locations) {
+    private static ReferencesPanel createLocationList(final List<URL> locations) {
         return new ReferencesPanel(TRANSLATOR.translate("MissingALACAttributeLocationListTitle"), locations);
     }
 

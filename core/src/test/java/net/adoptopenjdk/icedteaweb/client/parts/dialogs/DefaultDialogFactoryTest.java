@@ -23,8 +23,8 @@ import java.io.IOException;
 import java.net.MalformedURLException;
 import java.net.URL;
 import java.security.cert.X509Certificate;
-import java.util.HashSet;
-import java.util.Set;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Helper class to start dialogs without starting ITW.
@@ -76,7 +76,7 @@ public class DefaultDialogFactoryTest {
     }
 
     private void showMissingALACAttributePanel() throws MalformedURLException {
-        Set<URL> s = new HashSet<>();
+        List<URL> s = new ArrayList<>();
         s.add(new URL("http:/blah.com/blah"));
         s.add(new URL("http:/blah.com/blah/blah"));
         MissingALACAttributePanel w = new MissingALACAttributePanel(null, "HelloWorld", "http://nbblah.url", UrlUtils.setOfUrlsToHtmlList(s));
@@ -88,7 +88,7 @@ public class DefaultDialogFactoryTest {
     }
 
     private void showMatchingALACAttributePanel() throws MalformedURLException {
-        Set<URL> s = new HashSet<>();
+        List<URL> s = new ArrayList<>();
         s.add(new URL("http:/blah.com/blah"));
         s.add(new URL("http:/blah.com/blah/blah"));
         MatchingALACAttributePanel w = new MatchingALACAttributePanel(null, file, "http://nbblah.url", UrlUtils.setOfUrlsToHtmlList(s));
