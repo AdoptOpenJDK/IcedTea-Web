@@ -48,19 +48,11 @@ import sun.security.x509.NetscapeCertTypeExtension;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
-import java.lang.reflect.Method;
 import java.security.CodeSigner;
-import java.security.InvalidAlgorithmParameterException;
 import java.security.KeyStore;
-import java.security.KeyStoreException;
-import java.security.NoSuchAlgorithmException;
 import java.security.Timestamp;
 import java.security.cert.CertPath;
-import java.security.cert.CertPathValidator;
-import java.security.cert.CertPathValidatorException;
 import java.security.cert.Certificate;
-import java.security.cert.PKIXParameters;
-import java.security.cert.TrustAnchor;
 import java.security.cert.X509Certificate;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
@@ -69,15 +61,14 @@ import java.util.Collections;
 import java.util.Date;
 import java.util.Enumeration;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.jar.JarEntry;
 import java.util.stream.Collectors;
+import java.util.zip.ZipException;
 
-import static java.lang.Boolean.TRUE;
 import static java.time.temporal.ChronoUnit.MONTHS;
 import static net.sourceforge.jnlp.LaunchException.FATAL;
 
@@ -368,7 +359,11 @@ public class JarCertVerifier implements CertVerifier {
                             .filter(c -> c instanceof X509Certificate)
                             .orElse(null);
 
-                    if (tsaCertificate != null) {
+                    final CertPath tsaCertPath = optionalSignatureTimestamp
+                            .map(Timestamp::getSignerCertPath)
+                            .orElse(null);
+
+                    if (tsaCertificate != null && SignVerifyUtils.isTrustedTsa(tsaCertPath)) {
                         final ZonedDateTime tsaNotBefore = zonedDateTime(tsaCertificate.getNotBefore());
                         final ZonedDateTime tsaNotAfter = zonedDateTime(tsaCertificate.getNotAfter());
                         final ZonedDateTime signedAt = zonedDateTime(optionalSignatureTimestamp
@@ -380,7 +375,7 @@ public class JarCertVerifier implements CertVerifier {
                         }
                         if (now.isAfter(tsaNotAfter) && now.isAfter(notAfter)) {
                             certInfo.setHasExpiredCert();
-                        } else if (expiresSoon.isAfter(tsaNotAfter)) {
+                        }  else if (expiresSoon.isAfter(tsaNotAfter)) {
                             certInfo.setHasExpiringCert();
                         }
 
@@ -433,7 +428,7 @@ public class JarCertVerifier implements CertVerifier {
 
     private boolean isSigned() {
         final boolean fullySigned = isFullySigned(certs, jarSignableEntries);
-        LOG.debug("App already has trusted publisher: {}", fullySigned);
+        LOG.debug("App is signed: {}", fullySigned);
         return fullySigned;
     }
 
@@ -500,9 +495,12 @@ public class JarCertVerifier implements CertVerifier {
                 }
             }
             return verifyJarEntryCerts(jarPath, jarFile.getManifest() != null, entries);
+        } catch (ZipException e) {
+            throw SignVerifyUtils.handleCorruptedJar(new File(jarPath), e);
         } catch (Exception e) {
-            LOG.error("Error in verify jar " + jarPath, e);
-            throw new RuntimeException("Error in verify jar " + jarPath, e);
+            final String msg = "Error in verify jar " + jarPath;
+            LOG.error(msg, e);
+            throw new RuntimeException(msg, e);
         }
     }
 
@@ -545,45 +543,20 @@ public class JarCertVerifier implements CertVerifier {
                     }
                 }
             }
-
-            for (final KeyStore caKeyStore : caKeyStores) {
-                try {
-                    validateCertpathWhenRootCANotInChain(certPath, caKeyStore);
-                    info.setRootInCacerts();
-                    return;
-                } catch (Exception ignore) {
-                }
+            // the root CA may be missing in the cert path. Check if the path can be anchored in a trusted CA
+            if (SignVerifyUtils.isAnchoredInKeyStores(certPath, caKeyStores)) {
+                info.setRootInCacerts();
+                return;
             }
+            LOG.warn("Unable to validate root ca cert.");
         } catch (Exception e) {
             LOG.warn("Unable to read through cert store files.");
             throw e;
         }
 
         // Otherwise a parent cert was not found to be trusted.
-        LOG.warn("Unable to validate root ca cert.");
         info.setUntrusted();
     }
-
-    private static void validateCertpathWhenRootCANotInChain(CertPath certPath, KeyStore caKeyStore) throws KeyStoreException, InvalidAlgorithmParameterException, NoSuchAlgorithmException, CertPathValidatorException {
-        final Set<TrustAnchor> anchors = new HashSet<>();
-
-        for (Enumeration<String> e = caKeyStore.aliases(); e.hasMoreElements(); ) {
-            final String alias = e.nextElement();
-            final Certificate c = caKeyStore.getCertificate(alias);
-            if (c instanceof X509Certificate) {
-                X509Certificate xc = (X509Certificate) c;
-                anchors.add(new TrustAnchor(xc, null));
-            }
-        }
-
-        final PKIXParameters params = new PKIXParameters(anchors);
-        params.setRevocationEnabled(false); // disable CRL/OCSP for this presence/anchoring check
-
-
-        final CertPathValidator validator = CertPathValidator.getInstance("PKIX");
-        validator.validate(certPath, params);
-    }
-
 
     private void setCurrentlyUsedCertPath(final CertPath certPath) {
         currentlyUsed = certPath;
@@ -631,7 +604,7 @@ public class JarCertVerifier implements CertVerifier {
 
                 final NetscapeCertTypeExtension extn = new NetscapeCertTypeExtension(encoded);
 
-                if (!hasObjectSigningExtension(extn)) {
+                if (!SignVerifyUtils.hasObjectSigningExtension(extn)) {
                     certs.get(certPath).setBadNetscapeCertType();
                 }
             }
@@ -640,19 +613,7 @@ public class JarCertVerifier implements CertVerifier {
         }
     }
 
-    private static boolean hasObjectSigningExtension(NetscapeCertTypeExtension extn) throws IOException {
-        // method return type of "NetscapeCertTypeExtension.get()" has changed from Boolean to boolean with Java 21
-        try {
-            final Method getMethod = NetscapeCertTypeExtension.class.getDeclaredMethod("get", String.class);
-            final Object result = getMethod.invoke(extn, NetscapeCertTypeExtension.OBJECT_SIGNING);
-            return result == TRUE;
-        } catch (Exception e) {
-            LOG.error("Failed to get object_signing from extension", e);
-            return false;
-        }
-    }
-
-    public Map<String, Integer> getJarSignableEntries() {
+    private Map<String, Integer> getJarSignableEntries() {
         return Collections.unmodifiableMap(jarSignableEntries);
     }
 

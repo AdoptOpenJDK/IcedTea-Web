@@ -237,7 +237,7 @@ public class ApplicationTrustValidatorImpl implements ApplicationTrustValidator 
 
     private Map<CertPath, CertInformation> calculateCertInfo(Set<CertPath> certPaths) {
         return certPaths.stream()
-                .collect(Collectors.toMap(Function.identity(), certPath -> SignVerifyUtils.calculateCertInformationFor(certPath, now)));
+                .collect(Collectors.toMap(Function.identity(), certPath -> SignVerifyUtils.calculateCertInformationFor(certPath, certVerifier.getTimestamps(certPath), now)));
     }
 
     private static File getLocalFile(final JNLPFile file) {

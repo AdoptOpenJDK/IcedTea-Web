@@ -1,11 +1,13 @@
 package net.sourceforge.jnlp.signing;
 
 import java.io.File;
+import java.security.Timestamp;
 import java.security.cert.CertPath;
 import java.security.cert.Certificate;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -59,6 +61,19 @@ public class NewJarCertVerifier {
                 .filter(e -> e.getValue() == ApplicationSigningState.FULL)
                 .map(Map.Entry::getKey)
                 .collect(Collectors.toSet());
+    }
+
+    /**
+     * @param certPath a signer of the application
+     * @return for each jar fully signed by the given signer the timestamp of the signature
+     * (an empty optional if the signature in that jar is not timestamped).
+     */
+    public List<Optional<Timestamp>> getTimestamps(final CertPath certPath) {
+        final Certificate certificate = certPath.getCertificates().get(0);
+        return jarToFullySigningCertificates.values().stream()
+                .filter(certs -> certs.contains(certificate))
+                .map(certs -> certs.getTimestamp(certificate))
+                .collect(Collectors.toList());
     }
 
     public CertificatesFullySigningTheJar certificatesSigning(final File jarFile) {
