@@ -263,6 +263,34 @@ public class ResourceTracker {
         return getCacheFile(resource);
     }
 
+    /**
+     * Returns a file containing the downloaded resource. Blocks until the resource is available.
+     * In contrast to {@link #getCacheFile(URL)} this method does not return {@code null} if the resource
+     * could not be obtained but throws an exception which carries the cause of the failure.
+     *
+     * @param location the resource location
+     * @return a local file containing the resource
+     * @throws ResourceUnavailableException if the resource could not be obtained
+     * @throws IllegalResourceDescriptorException if the resource is not being tracked
+     */
+    public File getCacheFileOrThrow(URL location) throws ResourceUnavailableException {
+        final Resource resource = getResource(location);
+        try {
+            if (!resource.isComplete()) {
+                waitForCompletion(resource);
+            }
+        } catch (Exception ex) {
+            LOG.error("Error while fetching resource " + location, ex);
+            throw new ResourceUnavailableException(location, resource.getDownloadError().orElse(ex));
+        }
+
+        final File file = getCacheFile(resource);
+        if (file == null) {
+            throw new ResourceUnavailableException(location, resource.getDownloadError().orElse(null));
+        }
+        return file;
+    }
+
     private static File getCacheFile(final Resource resource) {
         final URL location = resource.getLocation();
         if (resource.hasStatus(ERROR)) {
