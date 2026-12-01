@@ -226,6 +226,9 @@ public class JNLPRuntime {
         /* exit if there is a fatal exception loading the configuration */
         final ConfigurationException loadingException = getConfiguration().getLoadingException();
         if (loadingException != null) {
+            // ConfigurationException is thrown only if deployment.config's field
+            // deployment.system.config.mandatory is true, and the destination
+            // where deployment.system.config points is not readable
             throw new RuntimeException(loadingException);
         }
 
@@ -249,6 +252,12 @@ public class JNLPRuntime {
         ServiceManager.setServiceManagerStub(new XServiceManagerStub()); // ignored if we're running under Web Start
 
         doMainAppContextHacks();
+
+        final boolean deploymentNosecurity = Boolean.parseBoolean(getConfiguration().getProperty(ConfigurationConstants.KEY_NOSECURITY));
+        final boolean cmdlineNosecurity = !isSecurityEnabled();
+        // Set SecurityEnable to FALSE if either -nosecurity on cmdline or deployment property nosecurity is true
+        setSecurityEnabled(!(deploymentNosecurity || cmdlineNosecurity));
+        LOG.debug("SecurityEnabled = {} cmdLine nosecurity = {} deployment nosecurity = {}", isSecurityEnabled(), cmdlineNosecurity, deploymentNosecurity);
 
         securityDialogMessageHandler = startSecurityThreads();
         LOG.debug("Started Security Thread");
@@ -636,6 +645,7 @@ public class JNLPRuntime {
      * @throws IllegalStateException if caller is not the exit class
      */
     public static void setDefaultDownloadIndicator(DownloadIndicator indicator) {
+        LOG.debug("Trying to set download indicator");
         LOG.debug("Setting download indicator to " + indicator);
         JNLPRuntime.indicator = indicator;
     }

@@ -163,8 +163,10 @@ public class Launcher {
             final ThreadGroup threadGroup = Thread.currentThread().getThreadGroup();
 
             if (file.isApplication()) {
+                LOG.debug("Launching Application");
                 return launchApplication(file, threadGroup);
             } else if (file.isApplet()) {
+                LOG.debug("Launching Applet");
                 return launchApplet(file, threadGroup);
             } else if (file.isInstaller()) {
                 return launchInstaller(file);

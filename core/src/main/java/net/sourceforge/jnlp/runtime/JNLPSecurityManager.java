@@ -22,7 +22,6 @@ import net.adoptopenjdk.icedteaweb.ui.swing.SwingUtils;
 import net.sourceforge.jnlp.util.WeakList;
 import sun.awt.AppContext;
 
-import java.awt.AWTPermission;
 import java.awt.Window;
 import java.security.Permission;
 import java.util.Optional;

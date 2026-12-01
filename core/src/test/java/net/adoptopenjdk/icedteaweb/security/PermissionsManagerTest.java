@@ -153,6 +153,13 @@ public class PermissionsManagerTest {
     }
 
     @Test
+    public void testGetHostWithWindowsFileScheme() throws Exception {
+        final URI codebase = new URI("file://C:/temp/RTA_installer_offline/scripts/RTA/jar/RTA.jnlp");
+        final URI expected = new URI("file://C");
+        assertEquals(expected, PermissionsManager.getHost(codebase));
+    }
+
+    @Test
     public void testGetHostWithUserInfo() throws Exception {
         final URI codebase = new URI("http://user:password@example.com");
         final URI expected = new URI("http://user:password@example.com");

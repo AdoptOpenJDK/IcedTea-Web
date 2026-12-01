@@ -119,14 +119,16 @@ abstract class BaseResourceDownloader implements ResourceDownloader {
 
     private CompletableFuture<Resource> downloadFrom(final URL url) {
         LOG.debug("Will download in background: {}", url);
-        return CompletableFuture.supplyAsync(() -> {
+        final CompletableFuture<Resource> result = new CompletableFuture<>();
+        globalFixedThreadPool().execute(() -> {
             try {
-                return tryDownloading(url);
-            } catch (IOException e) {
+                result.complete(tryDownloading(url));
+            } catch (Exception | Error e) {
                 LOG.debug("downloadFrom exception: {}", e.getMessage());
-                throw new RuntimeException("Error while downloading " + url, e);
+                result.completeExceptionally(e);
             }
-        }, globalFixedThreadPool());
+        });
+        return result;
     }
 
     private Resource tryDownloading(final URL downloadFrom) throws IOException {

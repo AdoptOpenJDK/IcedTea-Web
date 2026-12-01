@@ -15,7 +15,6 @@ import javax.swing.JPanel;
 import javax.swing.SwingConstants;
 import javax.swing.UIManager;
 import java.awt.BorderLayout;
-import java.awt.Color;
 import java.awt.FlowLayout;
 import java.util.Collections;
 import java.util.List;
@@ -50,7 +49,6 @@ public abstract class BasicSecurityDialog<R> extends DialogWithResult<R> {
     private JPanel createBanner() {
         final JPanel bannerPanel = new JPanel(new BorderLayout(15, 0));
         bannerPanel.setBorder(BorderFactory.createEmptyBorder(15, 15, 15, 15));
-        bannerPanel.setBackground(Color.WHITE);
         bannerPanel.add(createBannerImage(), BorderLayout.WEST);
         bannerPanel.add(createBannerMessage(), BorderLayout.CENTER);
         return bannerPanel;

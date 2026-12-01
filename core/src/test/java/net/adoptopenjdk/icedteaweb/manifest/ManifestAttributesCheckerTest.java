@@ -33,21 +33,27 @@ statement from your version.
 */
 package net.adoptopenjdk.icedteaweb.manifest;
 
+import net.adoptopenjdk.icedteaweb.client.parts.dialogs.security.appletextendedsecurity.AppletSecurityLevel;
 import net.adoptopenjdk.icedteaweb.jnlp.element.security.ApplicationEnvironment;
 import net.adoptopenjdk.icedteaweb.jnlp.element.security.SecurityDesc;
 import net.adoptopenjdk.icedteaweb.testing.mock.DummyJNLPFileWithJar;
+import net.adoptopenjdk.icedteaweb.xmlparser.ParseException;
 import net.sourceforge.jnlp.JNLPFile;
+import net.sourceforge.jnlp.JNLPFileFactory;
 import net.sourceforge.jnlp.LaunchException;
 import net.sourceforge.jnlp.runtime.DummySecurityDelegate;
 import net.sourceforge.jnlp.runtime.JNLPRuntime;
 import net.sourceforge.jnlp.runtime.SecurityDelegate;
 import org.junit.Test;
 
+import java.io.IOException;
 import java.net.MalformedURLException;
 import java.net.URL;
 
 import static net.adoptopenjdk.icedteaweb.manifest.ManifestAttributesChecker.MANIFEST_ATTRIBUTES_CHECK.ALAC;
+import static net.adoptopenjdk.icedteaweb.manifest.ManifestAttributesChecker.MANIFEST_ATTRIBUTES_CHECK.PERMISSIONS;
 import static net.sourceforge.jnlp.config.ConfigurationConstants.KEY_ENABLE_MANIFEST_ATTRIBUTES_CHECK;
+import static net.sourceforge.jnlp.config.ConfigurationConstants.KEY_SECURITY_LEVEL;
 
 public class ManifestAttributesCheckerTest {
 
@@ -62,6 +68,27 @@ public class ManifestAttributesCheckerTest {
         SecurityDelegate securityDelegate = new DummySecurityDelegate();
         ManifestAttributesChecker checker = new ManifestAttributesChecker(file, true, null);
         JNLPRuntime.getConfiguration().setProperty(KEY_ENABLE_MANIFEST_ATTRIBUTES_CHECK, ALAC.name());
+        checker.checkAll();
+    }
+
+    @Test
+    public void checkAllCheckAlacLocalJNLPFileTest() throws LaunchException, IOException, ParseException {
+        // there shouldn't be a warning about multiple remote locations when the JNLP file is loaded from disk
+        URL jnlpURL = ManifestAttributesCheckerTest.class.getClassLoader().getResource("net/sourceforge/jnlp/minimal.jnlp");
+        JNLPFile jnlpFile = new JNLPFileFactory().create(jnlpURL);
+        ManifestAttributesChecker checker = new ManifestAttributesChecker(jnlpFile, true, null);
+        JNLPRuntime.getConfiguration().setProperty(KEY_ENABLE_MANIFEST_ATTRIBUTES_CHECK, ALAC.name());
+        checker.checkAll();
+    }
+
+    @Test
+    public void checkAllPermissionsNoJarsTest() throws LaunchException, MalformedURLException {
+        // checking permissions on a JNLP that contains no jars should not fail
+        URL codebase = new URL("http://aaa/bb/");
+        JNLPFile file = new DummyJNLPFileWithJar(codebase);
+        ManifestAttributesChecker checker = new ManifestAttributesChecker(file, true, null);
+        JNLPRuntime.getConfiguration().setProperty(KEY_ENABLE_MANIFEST_ATTRIBUTES_CHECK, PERMISSIONS.name());
+        JNLPRuntime.getConfiguration().setProperty(KEY_SECURITY_LEVEL, AppletSecurityLevel.DENY_UNSIGNED.name());
         checker.checkAll();
     }
 
