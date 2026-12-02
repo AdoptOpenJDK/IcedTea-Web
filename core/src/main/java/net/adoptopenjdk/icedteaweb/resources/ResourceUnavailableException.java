@@ -8,9 +8,9 @@ import java.net.PortUnreachableException;
 import java.net.SocketTimeoutException;
 import java.net.URL;
 import java.net.UnknownHostException;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Optional;
+
+import static net.adoptopenjdk.icedteaweb.util.ThrowableUtils.findInCauseChain;
 
 /**
  * Signals that a resource could not be obtained (neither from the cache nor from the server).
@@ -120,18 +120,5 @@ public class ResourceUnavailableException extends IOException {
             return Reason.SSL_ERROR;
         }
         return Reason.OTHER;
-    }
-
-    private static <T extends Throwable> Optional<T> findInCauseChain(final Throwable throwable, final Class<T> type) {
-        final List<Throwable> visited = new ArrayList<>();
-        Throwable current = throwable;
-        while (current != null && !visited.contains(current)) {
-            if (type.isInstance(current)) {
-                return Optional.of(type.cast(current));
-            }
-            visited.add(current);
-            current = current.getCause();
-        }
-        return Optional.empty();
     }
 }
