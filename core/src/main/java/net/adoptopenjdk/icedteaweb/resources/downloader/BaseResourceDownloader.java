@@ -178,9 +178,9 @@ abstract class BaseResourceDownloader implements ResourceDownloader {
     private int getTimeValue(final String key) {
         int timeValue = 0;
         final String value = JNLPRuntime.getConfiguration().getProperty(key);
-        if (value != null && value.trim().length() != 0) {
+        if (value != null && !value.trim().isEmpty()) {
             try {
-                timeValue = Integer.valueOf(value);
+                timeValue = Integer.parseInt(value);
             } catch (NumberFormatException e) {
                 LOG.error("Could not parse {} with value '{}' - reason {}", key, value, e.getMessage());
             }

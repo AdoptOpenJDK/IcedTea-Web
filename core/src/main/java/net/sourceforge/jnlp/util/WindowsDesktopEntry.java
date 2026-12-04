@@ -23,7 +23,7 @@ import net.adoptopenjdk.icedteaweb.io.IOUtils;
 import net.adoptopenjdk.icedteaweb.jvm.JvmUtils;
 import net.adoptopenjdk.icedteaweb.logging.Logger;
 import net.adoptopenjdk.icedteaweb.logging.LoggerFactory;
-import net.adoptopenjdk.icedteaweb.ui.swing.dialogresults.AccessWarningPaneComplexReturn;
+import net.adoptopenjdk.icedteaweb.ui.swing.dialogresults.ShortcutResult;
 import net.sourceforge.jnlp.JNLPFile;
 
 import javax.swing.filechooser.FileSystemView;
@@ -189,7 +189,7 @@ public class WindowsDesktopEntry implements GenericDesktopEntry {
     }
 
     @Override
-    public void createDesktopShortcuts(AccessWarningPaneComplexReturn.ShortcutResult menu, AccessWarningPaneComplexReturn.ShortcutResult desktop) {
+    public void createDesktopShortcuts(ShortcutResult menu, ShortcutResult desktop) {
         throw new UnsupportedOperationException("not supported on windows like systems");
     }
 

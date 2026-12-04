@@ -33,7 +33,7 @@ statement from your version. */
 
 package net.sourceforge.jnlp.security;
 
-import net.adoptopenjdk.icedteaweb.client.parts.dialogs.security.SecurityDialogs;
+import net.adoptopenjdk.icedteaweb.client.parts.dialogs.Dialogs;
 import net.adoptopenjdk.icedteaweb.ui.swing.dialogresults.NamePassword;
 
 import java.net.Authenticator;
@@ -44,7 +44,6 @@ import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 
 import static net.adoptopenjdk.icedteaweb.resources.DaemonThreadPoolProvider.createSingletonDaemonThreadPool;
-import static net.adoptopenjdk.icedteaweb.resources.DaemonThreadPoolProvider.globalFixedThreadPool;
 
 public class JNLPAuthenticator extends Authenticator {
 
@@ -67,7 +66,7 @@ public class JNLPAuthenticator extends Authenticator {
             return cached;
         }
 
-        NamePassword response = SecurityDialogs.showAuthenticationPrompt(host, port, prompt, type);
+        NamePassword response = Dialogs.showAuthenticationPrompt(host, port, prompt, type);
         if (response == null) {
             return null;
         } else {
