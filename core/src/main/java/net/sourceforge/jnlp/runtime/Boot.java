@@ -125,7 +125,7 @@ public final class Boot implements PrivilegedAction<Integer> {
             // - 1 cookie set on "prefix.domain-name.extension" domain
             // - 1 cookie set on "*.domain-name.extension" domain
             // CookiePolicy.ACCEPT_ALL ensures that both cookie will be send back in the next HTTP queries
-            // sent to the "prefix.domain-name.extension" domain, whereas CookiePolicy.ACCEPT_ORIGINAL_SERVER will filter
+            // sent to the "prefix.domain-name.extension" domain, whereas CookiePolicy.ACCEPT_ORIGINAL_SERVER will filter
             // the cookie set on "*.domain-name.extension" domain.
             
             CookieManager cookieManager = new CookieManager();
@@ -417,7 +417,7 @@ public final class Boot implements PrivilegedAction<Integer> {
 
     /**
      * Fetch the JNLP file location from command line arguments. If the {@link CommandLineOptionsParser} cannot parse
-     * a {@link CommandLineOptions#JNLP} it returns the first command argument.
+     * a {@link CommandLineOptions#JNLP} it returns the first command argument.
      *
      * @return the file location or null if no file location can be found in the command line arguments.
      */

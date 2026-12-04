@@ -26,7 +26,7 @@ import static net.adoptopenjdk.icedteaweb.jnlp.version.JNLPVersionPatterns.REGEX
 import static net.adoptopenjdk.icedteaweb.jnlp.version.JNLPVersionPatterns.REGEXP_VERSION_STRING;
 
 /**
- * A version-string is a list of version-ranges separated by spaces. A version-range is either a version-id,
+ * A version-string is a list of version-ranges separated by spaces. A version-range is either a version-id,
  * a version-id followed by a star (*), a version-id followed by a plus sign (+) , or two version-ranges
  * combined using an ampersand (&amp;). The star means prefix match, the plus sign means this version or
  * greater, and the ampersand means the logical and-ing of the two version-ranges.
