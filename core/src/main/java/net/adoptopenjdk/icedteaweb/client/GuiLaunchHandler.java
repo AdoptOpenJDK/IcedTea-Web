@@ -41,6 +41,7 @@ import net.adoptopenjdk.icedteaweb.resources.ResourceTracker;
 import net.adoptopenjdk.icedteaweb.ui.swing.SwingUtils;
 import net.sourceforge.jnlp.AbstractLaunchHandler;
 import net.sourceforge.jnlp.JNLPFile;
+import net.sourceforge.jnlp.JnlpFileLoadException;
 import net.sourceforge.jnlp.LaunchException;
 import net.sourceforge.jnlp.LaunchHandler;
 import net.sourceforge.jnlp.runtime.ApplicationInstance;
@@ -70,13 +71,30 @@ public class GuiLaunchHandler extends AbstractLaunchHandler {
 
     @Override
     public void handleLaunchError(final LaunchException exception) {
-        LOG.debug("HandleLaunchError Sbow BasicExceptionDialog {}", exception.getMessage());
+        if (exception instanceof JnlpFileLoadException) {
+            handleJnlpFileLoadError((JnlpFileLoadException) exception);
+        } else {
+            handleGenericLaunchError(exception);
+        }
+        printMessage(exception);
+    }
+
+    private void handleJnlpFileLoadError(final JnlpFileLoadException exception) {
+        LOG.debug("HandleLaunchError show JnlpFileLoadErrorDialog {}", exception.getMessage());
+        JnlpFileLoadErrorDialog.willBeShown();
+        SwingUtils.invokeLater(() -> {
+            closeSplashScreen();
+            JnlpFileLoadErrorDialog.show(exception);
+        });
+    }
+
+    private void handleGenericLaunchError(LaunchException exception) {
+        LOG.debug("HandleLaunchError show BasicExceptionDialog {}", exception.getMessage());
         BasicExceptionDialog.willBeShown();
         SwingUtils.invokeLater(() -> {
             closeSplashScreen();
             BasicExceptionDialog.show(exception);
         });
-        printMessage(exception);
     }
 
     private void closeSplashScreen() {

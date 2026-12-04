@@ -9,6 +9,7 @@ import net.adoptopenjdk.icedteaweb.io.IOUtils;
 import net.adoptopenjdk.icedteaweb.jnlp.version.VersionId;
 import net.adoptopenjdk.icedteaweb.logging.Logger;
 import net.adoptopenjdk.icedteaweb.logging.LoggerFactory;
+import net.adoptopenjdk.icedteaweb.resources.HttpStatusException;
 import net.adoptopenjdk.icedteaweb.resources.Resource;
 import net.adoptopenjdk.icedteaweb.resources.cache.Cache;
 import net.adoptopenjdk.icedteaweb.resources.cache.DownloadInfo;
@@ -44,8 +45,6 @@ import static net.adoptopenjdk.icedteaweb.resources.JnlpDownloadProtocolConstant
 import static net.adoptopenjdk.icedteaweb.resources.JnlpDownloadProtocolConstants.LAST_MODIFIED_HEADER;
 import static net.adoptopenjdk.icedteaweb.resources.JnlpDownloadProtocolConstants.PACK_200_OR_GZIP;
 import static net.adoptopenjdk.icedteaweb.resources.JnlpDownloadProtocolConstants.VERSION_ID_HEADER;
-import static net.adoptopenjdk.icedteaweb.resources.ResourceStatus.DOWNLOADED;
-import static net.adoptopenjdk.icedteaweb.resources.ResourceStatus.ERROR;
 
 /**
  * Base class for resource downloader.
@@ -76,21 +75,44 @@ abstract class BaseResourceDownloader implements ResourceDownloader {
                 .findFirst()
                 .orElseGet(() -> {
                     LOG.error("Could not download resource {} from any of theses urls {} {}", resource, downloadUrls, exceptionMessage());
-                    resource.setStatus(ERROR);
+                    resource.setError(mostRelevantException().orElse(null));
                     checkForProxyError();
                     return resource;
                 });
     }
 
+    /**
+     * Selects the exception which best describes why the download failed.
+     * An HTTP status answer from the server is preferred, as it proves the server is reachable
+     * (e.g. if the https variant of an url fails to connect but the http variant returns 404).
+     * Otherwise the first exception is returned. {@link ExecutionException} wrappers are removed.
+     */
+    private Optional<Throwable> mostRelevantException() {
+        final List<Throwable> causes = downLoadExceptions.stream()
+                .map(BaseResourceDownloader::unwrap)
+                .collect(Collectors.toList());
+        final Optional<Throwable> httpStatus = causes.stream()
+                .filter(t -> t instanceof HttpStatusException)
+                .findFirst();
+        return httpStatus.isPresent() ? httpStatus : causes.stream().findFirst();
+    }
+
+    private static Throwable unwrap(final Throwable throwable) {
+        Throwable current = throwable;
+        while (current instanceof ExecutionException && current.getCause() != null) {
+            current = current.getCause();
+        }
+        return current;
+    }
+
     private String exceptionMessage() {
-        return downLoadExceptions.stream()
-                .findFirst()
+        return mostRelevantException()
                 .map(this::exceptionMessage)
                 .map(s -> "caused by" + s)
                 .orElse("");
     }
 
-    private String exceptionMessage(final Exception e) {
+    private String exceptionMessage(final Throwable e) {
         Throwable throwable = e;
         final List<Throwable> list = new ArrayList<>();
         while (throwable != null && !list.contains(throwable)) {
@@ -106,7 +128,8 @@ abstract class BaseResourceDownloader implements ResourceDownloader {
     private void checkForProxyError() {
         for (final Exception excp : downLoadExceptions) {
             final Throwable cause = excp.getCause();
-            if (cause instanceof IOException && !(cause instanceof FileNotFoundException) && cause.getMessage().toLowerCase().contains("proxy")) {
+            if (cause instanceof IOException && !(cause instanceof FileNotFoundException) && !(cause instanceof HttpStatusException)
+                    && cause.getMessage() != null && cause.getMessage().toLowerCase().contains("proxy")) {
                 LOG.debug("checkForProxyError : show Exception Dialog for exception :  {} cause : {}", excp.getMessage(), cause.getMessage());
                 BasicExceptionDialog.willBeShown();
                 SwingUtils.invokeLater(() -> {
@@ -146,7 +169,7 @@ abstract class BaseResourceDownloader implements ResourceDownloader {
             resource.setSize(downloadDetails.totalSize);
             final long bytesTransferred = tryDownloading(downloadDetails);
 
-            resource.setStatus(DOWNLOADED);
+            resource.setDownloaded();
             resource.setTransferred(bytesTransferred);
             return resource;
         } catch (Exception ex) {
@@ -234,11 +257,15 @@ abstract class BaseResourceDownloader implements ResourceDownloader {
             final String contentType = connection.getHeaderField(CONTENT_TYPE_HEADER);
             final String contentEncoding = connection.getHeaderField(CONTENT_ENCODING_HEADER);
             final long totalSize = connection.getContentLength();
-            final NotifyingInputStream inputStream = new NotifyingInputStream(connection.getInputStream(), totalSize, resource::setTransferred);
 
-            if (!String.valueOf(connection.getResponseCode()).startsWith("2")) {
-                throw new IllegalStateException("Request returned " + connection.getResponseCode() + " for URL " + connection.getURL());
+            // check the status before opening the input stream as HttpURLConnection.getInputStream()
+            // throws an unspecific IOException (or FileNotFoundException) for 4xx and 5xx responses.
+            final int responseCode = connection.getResponseCode();
+            if (responseCode < 200 || responseCode >= 300) {
+                throw new HttpStatusException(connection.getURL(), responseCode);
             }
+
+            final NotifyingInputStream inputStream = new NotifyingInputStream(connection.getInputStream(), totalSize, resource::setTransferred);
 
             return new DownloadDetails(downloadFrom, inputStream, contentType, contentEncoding, version, lastModified, totalSize);
         } catch (IOException ex) {

@@ -28,7 +28,6 @@ import java.util.stream.Collectors;
 import static net.adoptopenjdk.icedteaweb.resources.DaemonThreadPoolProvider.globalFixedThreadPool;
 import static net.adoptopenjdk.icedteaweb.resources.JnlpDownloadProtocolConstants.ACCEPT_ENCODING_HEADER;
 import static net.adoptopenjdk.icedteaweb.resources.JnlpDownloadProtocolConstants.PACK_200_OR_GZIP;
-import static net.adoptopenjdk.icedteaweb.resources.ResourceStatus.DOWNLOADED;
 
 /**
  * Base class with commonly used methods.
@@ -49,7 +48,7 @@ abstract class BaseResourceInitializer implements ResourceInitializer {
     InitializationResult initFromCache(VersionId version) {
         final File cachedFile = Cache.getCacheFile(this.resource.getLocation(), version);
 
-        resource.setStatus(DOWNLOADED);
+        resource.setDownloaded();
         resource.setSize(cachedFile.length());
         resource.setLocalFile(cachedFile);
         resource.setTransferred(cachedFile.length());

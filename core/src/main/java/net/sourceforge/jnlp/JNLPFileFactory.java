@@ -25,6 +25,7 @@ package net.sourceforge.jnlp;
 import net.adoptopenjdk.icedteaweb.Assert;
 import net.adoptopenjdk.icedteaweb.jnlp.version.VersionString;
 import net.adoptopenjdk.icedteaweb.resources.ResourceTracker;
+import net.adoptopenjdk.icedteaweb.resources.ResourceUnavailableException;
 import net.adoptopenjdk.icedteaweb.resources.UpdatePolicy;
 import net.adoptopenjdk.icedteaweb.xmlparser.ParseException;
 import net.sourceforge.jnlp.runtime.JNLPRuntime;
@@ -123,6 +124,7 @@ public class JNLPFileFactory {
      * @param version  of resource
      * @param policy   update policy of resource
      * @return opened stream from given url
+     * @throws ResourceUnavailableException if the file could not be obtained
      * @throws IOException if something goes wrong
      */
     private InputStream openURL(final URL location, final VersionString version, final UpdatePolicy policy) throws IOException {
@@ -132,10 +134,7 @@ public class JNLPFileFactory {
         try {
             final ResourceTracker tracker = new ResourceTracker(false, DownloadOptions.NONE, policy); // no prefetch
             tracker.addResource(location, version);
-            final File f = tracker.getCacheFile(location);
-            if (f == null) {
-                throw new IOException("Error fetching file from  " + location);
-            }
+            final File f = tracker.getCacheFileOrThrow(location);
             return new FileInputStream(f);
         } catch (IOException ex) {
             throw ex;

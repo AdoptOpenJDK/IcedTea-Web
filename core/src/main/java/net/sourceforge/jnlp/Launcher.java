@@ -25,7 +25,9 @@ import net.adoptopenjdk.icedteaweb.launch.JvmLauncher;
 import net.adoptopenjdk.icedteaweb.logging.Logger;
 import net.adoptopenjdk.icedteaweb.logging.LoggerFactory;
 import net.adoptopenjdk.icedteaweb.resources.UpdatePolicy;
+import net.adoptopenjdk.icedteaweb.resources.ResourceUnavailableException;
 import net.adoptopenjdk.icedteaweb.ui.swing.SwingUtils;
+import net.adoptopenjdk.icedteaweb.xmlparser.ParseException;
 import net.sourceforge.jnlp.config.DeploymentConfiguration;
 import net.sourceforge.jnlp.runtime.AppContextFactory;
 import net.sourceforge.jnlp.runtime.AppletInstance;
@@ -329,8 +331,12 @@ public class Launcher {
 
             }
             return file;
+        } catch (ResourceUnavailableException ex) {
+            throw launchError(new JnlpFileLoadException(location, ex));
+        } catch (ParseException ex) {
+            throw launchError(new JnlpFileLoadException(location, ex));
         } catch (Exception ex) {
-            throw launchError(new LaunchException(null, ex, FATAL, "Read Error", "Could not read or parse the JNLP file at '" + location + "'.", "You can try to download this file manually and send it as bug report to IcedTea-Web team."));
+            throw launchError(new JnlpFileLoadException(location, ex));
         }
     }
 

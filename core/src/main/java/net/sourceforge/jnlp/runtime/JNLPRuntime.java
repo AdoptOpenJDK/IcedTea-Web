@@ -20,6 +20,7 @@ import net.adoptopenjdk.icedteaweb.IcedTeaWebConstants;
 import net.adoptopenjdk.icedteaweb.JavaSystemProperties;
 import net.adoptopenjdk.icedteaweb.client.BasicExceptionDialog;
 import net.adoptopenjdk.icedteaweb.client.GuiLaunchHandler;
+import net.adoptopenjdk.icedteaweb.client.JnlpFileLoadErrorDialog;
 import net.adoptopenjdk.icedteaweb.client.console.JavaConsole;
 import net.adoptopenjdk.icedteaweb.client.parts.dialogs.security.SecurityDialogMessageHandler;
 import net.adoptopenjdk.icedteaweb.client.parts.downloadindicator.DownloadIndicator;
@@ -924,12 +925,16 @@ public class JNLPRuntime {
         return exit(i, true);
     }
 
+    private static boolean exceptionDialogsAreShown() {
+        return BasicExceptionDialog.areShown() || JnlpFileLoadErrorDialog.isShown();
+    }
+
     public static void waitForExceptionDialogsToBeClosed() {
         try {
-            if (BasicExceptionDialog.areShown()) {
+            if (exceptionDialogsAreShown()) {
                 LOG.debug("Waiting for exception dialog to be closed");
             }
-            while (BasicExceptionDialog.areShown()){
+            while (exceptionDialogsAreShown()){
                 Thread.sleep(100);
             }
         } catch (Exception ex) {
