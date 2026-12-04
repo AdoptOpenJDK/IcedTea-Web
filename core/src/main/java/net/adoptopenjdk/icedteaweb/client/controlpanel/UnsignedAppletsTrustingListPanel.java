@@ -596,7 +596,7 @@ public class UnsignedAppletsTrustingListPanel extends JPanel {
             f = File.createTempFile("appletTable", "validation");
         } catch (Exception ex) {
             LOG.error(IcedTeaWebConstants.DEFAULT_ERROR_MESSAGE, ex);
-            JOptionPane.showMessageDialog(this, Translator.R("APPEXTSECguiPanelCanNOtValidate", ex.toString()));
+            JOptionPane.showMessageDialog(this, Translator.R("APPEXTSECguiPanelCanNotValidate", ex.toString()));
             return;
         }
         try {
