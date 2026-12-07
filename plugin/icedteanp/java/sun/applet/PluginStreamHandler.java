@@ -138,7 +138,7 @@ public class PluginStreamHandler {
      * @return Position where the next token starts
      */
     private int readPair(String message, int start, String[] array) {
-        
+
         int end = start;
         array[0] = null;
         array[1] = null;
@@ -190,7 +190,7 @@ public class PluginStreamHandler {
         String type = msgComponents[0];
         final int identifier = Integer.parseInt(msgComponents[1]);
 
-        // reference, src and privileges are optional components, 
+        // reference, src and privileges are optional components,
         // and are guaranteed to be in that order, if they occur
         oldPos = pos;
         pos = readPair(message, oldPos, msgComponents);
@@ -290,10 +290,10 @@ public class PluginStreamHandler {
             PluginDebug.debug("DISPATCHCALLREQUESTS 2");
             PluginCallRequest request = queue.pop();
 
-            // make sure we give the message to the right request 
+            // make sure we give the message to the right request
             // in the queue.. for the love of God, MAKE SURE!
 
-            // first let's be efficient.. if there was only one 
+            // first let's be efficient.. if there was only one
             // request in queue, we're already set
             if (queue.size() != 0) {
 
@@ -304,7 +304,7 @@ public class PluginStreamHandler {
 
                     PluginDebug.debug(request, " cannot service ", message);
 
-                    // something is very wrong.. we have a message to 
+                    // something is very wrong.. we have a message to
                     // process, but no one to service it
                     if (count >= size) {
                         throw new RuntimeException("Unable to find processor for message " + message);
@@ -370,7 +370,7 @@ public class PluginStreamHandler {
 
     /**
      * Write string to plugin.
-     * 
+     *
      * @param message the message to write
      */
     public void write(String message) {
@@ -378,22 +378,22 @@ public class PluginStreamHandler {
         PluginDebug.debug("  PIPE: appletviewer wrote: ", message);
         synchronized (pluginOutputWriter) {
             try {
-                pluginOutputWriter.write(message + "\n", 0, message.length());
+                pluginOutputWriter.write(message);
                 pluginOutputWriter.write(0);
                 pluginOutputWriter.flush();
             } catch (IOException e) {
-                // if we are shutting down, ignore write failures as 
+                // if we are shutting down, ignore write failures as
                 // pipe may have closed
                 if (!shuttingDown) {
                     OutputController.getLogger().log(OutputController.Level.ERROR_ALL,e);
                 }
 
-                // either ways, if the pipe is broken, there is nothing 
+                // either ways, if the pipe is broken, there is nothing
                 // we can do anymore. Don't hang around.
                 PluginDebug.debug("Unable to write to PIPE. APPLETVIEWER exiting");
                 JNLPRuntime.exit(1);
             }
         }
     }
-    
+
 }
