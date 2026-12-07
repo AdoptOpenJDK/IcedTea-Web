@@ -124,6 +124,11 @@ else
   readonly IPADDRESS_SRC=$IPADDRESS_SRC
 fi
 
+if [ "x$GSON_SRC" == "x" ] ; then
+  readonly GSON_SRC=`getJar "gson"`
+else
+  readonly GSON_SRC=$GSON_SRC
+fi
 
 readonly SPLASH_PNG_SRC=`find $PROJECT_TOP/core/src |  grep /javaws_splash.png$`
 if isWindows; then
