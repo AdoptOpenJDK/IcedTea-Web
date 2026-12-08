@@ -35,33 +35,16 @@ statement from your version.
 
 package net.sourceforge.jnlp.runtime;
 
-import net.adoptopenjdk.icedteaweb.http.CloseableConnection;
-import net.adoptopenjdk.icedteaweb.http.ConnectionFactory;
 import net.adoptopenjdk.icedteaweb.logging.Logger;
 import net.adoptopenjdk.icedteaweb.logging.LoggerFactory;
-import net.sourceforge.jnlp.util.JarFile;
-import net.sourceforge.jnlp.util.UrlKey;
-import net.sourceforge.jnlp.util.UrlUtils;
-import sun.net.www.protocol.jar.URLJarFile;
 import sun.net.www.protocol.jar.URLJarFileCallBack;
 
-import java.io.File;
-import java.io.FileOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
 import java.net.URL;
-import java.security.AccessController;
-import java.security.PrivilegedActionException;
-import java.security.PrivilegedExceptionAction;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.jar.Attributes;
 
 /**
- * Invoked by URLJarFile to get a JarFile corresponding to a URL.
- *
- * Large parts of this class are based on JarFileFactory and URLJarFile.
+ * Legacy JDK hook (Java &lt; 23): invoked by {@code URLJarFile} to resolve jar URLs to cached files.
+ * Delegates to {@link CachedJarFileManager} so mapping logic is shared with the Java 23+ classloader path.
  */
 public final class CachedJarFileCallback implements URLJarFileCallBack {
 
@@ -69,115 +52,21 @@ public final class CachedJarFileCallback implements URLJarFileCallBack {
 
     private static final CachedJarFileCallback INSTANCE = new CachedJarFileCallback();
 
-    public synchronized static CachedJarFileCallback getInstance() {
+    public static synchronized CachedJarFileCallback getInstance() {
         return INSTANCE;
     }
 
-    /* our managed cache */
-    private final Map<UrlKey, URL> mapping;
-
     private CachedJarFileCallback() {
-        mapping = new ConcurrentHashMap<>();
     }
 
     public void addMapping(URL remoteUrl, URL localUrl) {
-        LOG.debug("CachedJarFileCallback.addMapping : {} -> {} ", remoteUrl, localUrl);
-        mapping.put(new UrlKey(remoteUrl), localUrl);
+        LOG.debug("CachedJarFileCallback.addMapping : {} -> {}", remoteUrl, localUrl);
+        CachedJarFileManager.getInstance().addMapping(remoteUrl, localUrl);
     }
 
     @Override
     public java.util.jar.JarFile retrieve(URL url) throws IOException {
-        URL localUrl = mapping.get(new UrlKey(url));
-        if (localUrl == null) {
-            if (url.getRef() != null) {
-                url = new URL(url.toString().substring(0, url.toString().lastIndexOf(url.getRef()) - 1));
-                localUrl = mapping.get(new UrlKey(url));
-            }
-        }
-
-        if (localUrl == null) {
-            LOG.info("CachedJarFileCallback.retrieve : could not find mapping for {} - falling back to downloading without caching", url);
-            /*
-             * If the jar url is not known, treat it as it would be treated in
-             * general by URLJarFile.
-             */
-            return cacheJarFile(url);
-        }
-
-        if (UrlUtils.isLocalFile(localUrl)) {
-            // if it is known to us, just return the cached file
-            java.util.jar.JarFile returnFile = new JarFile(UrlUtils.decodeUrlQuietly(localUrl).getPath()).getNative();
-
-            try {
-                // Blank out the class-path because:
-                // 1) Web Start does not support it
-                // 2) For the plug-in, we want to cache files from class-path so we do it manually
-                returnFile.getManifest().getMainAttributes().putValue(Attributes.Name.CLASS_PATH.toString(), "");
-
-                LOG.debug("Class-Path attribute cleared for Cached Jar {}", returnFile.getName());
-
-            } catch (NullPointerException npe) {
-                // Discard NPE here. Maybe there was no manifest, maybe there were no attributes, etc.
-            }
-
-            return returnFile;
-        } else {
-            // throw new IllegalStateException("a non-local file in cache");
-            return null;
-        }
-
+        LOG.debug("CachedJarFileCallback.retrieve : {}", url);
+        return CachedJarFileManager.getInstance().retrieve(url);
     }
-
-    /*
-     * This method is a copy of URLJarFile.retrieve() without the callback check.
-     */
-    private  java.util.jar.JarFile cacheJarFile(URL url) throws IOException {
-        java.util.jar.JarFile result = null;
-
-        final int BUF_SIZE = 2048;
-
-        try (CloseableConnection conn = ConnectionFactory.openConnection(url)) {
-            /* get the stream before asserting privileges */
-            final InputStream in = conn.getInputStream();
-
-            result =
-                    AccessController.doPrivileged(new PrivilegedExceptionAction<java.util.jar.JarFile>() {
-                        @Override
-                        public java.util.jar.JarFile run() throws IOException {
-                            OutputStream out = null;
-                            File tmpFile = null;
-                            try {
-                                tmpFile = File.createTempFile("jar_cache", null);
-                                tmpFile.deleteOnExit();
-                                out = new FileOutputStream(tmpFile);
-                                int read = 0;
-                                byte[] buf = new byte[BUF_SIZE];
-                                while ((read = in.read(buf)) != -1) {
-                                    out.write(buf, 0, read);
-                                }
-                                out.close();
-                                out = null;
-                                return new URLJarFile(tmpFile, null);
-                            } catch (IOException e) {
-                                if (tmpFile != null) {
-                                    tmpFile.delete();
-                                }
-                                throw e;
-                            } finally {
-                                if (in != null) {
-                                    in.close();
-                                }
-                                if (out != null) {
-                                    out.close();
-                                }
-                            }
-                        }
-                    });
-        } catch (PrivilegedActionException pae) {
-            throw (IOException) pae.getException();
-        }
-
-        return result;
-    }
-
 }

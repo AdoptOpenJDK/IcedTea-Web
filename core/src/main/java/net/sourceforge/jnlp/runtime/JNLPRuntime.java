@@ -301,7 +301,12 @@ public class JNLPRuntime {
         Security.setProperty("package.access",
                              Security.getProperty("package.access")+",net.sourceforge.jnlp");
 
-        URLJarFile.setCallBack(CachedJarFileCallback.getInstance());
+        if (JvmRuntimeSupport.usesLegacyUrlJarFileCallback()) {
+            URLJarFile.setCallBack(CachedJarFileCallback.getInstance());
+            LOG.debug("Legacy URLJarFile callback installed (Java < 23)");
+        } else {
+            LOG.debug("Skipping URLJarFile callback registration (Java 23+)");
+        }
 
         initialized = true;
         LOG.debug("End JNLPRuntime.initialize()");
