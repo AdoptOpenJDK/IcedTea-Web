@@ -625,8 +625,8 @@ NPError start_jvm_if_needed()
                     (GIOCondition) (G_IO_ERR | G_IO_HUP),
                     plugin_out_pipe_callback, (gpointer) out_to_appletviewer);
 
-  // Create appletviewer-to-plugin channel.  The default encoding for
-  // the file is UTF-8.
+  // Create appletviewer-to-plugin channel.  The encoding is switched to
+  // binary below (see comment there).
   // in_from_appletviewer
   in_from_appletviewer = g_io_channel_new_file (in_pipe_name,
                                                       "r", &channel_error);
@@ -641,6 +641,27 @@ NPError start_jvm_if_needed()
         }
       else
         PLUGIN_ERROR ("Failed to create input channel\n");
+
+      np_error = NPERR_GENERIC_ERROR;
+      goto cleanup_in_from_appletviewer;
+    }
+
+  // Messages from the appletviewer are NUL-terminated (see
+  // PluginStreamHandler.write()).  Use binary encoding so that newer GLib
+  // versions do not reject the stream as invalid UTF-8 in
+  // plugin_in_pipe_callback().  The payload itself is still UTF-8.
+  if (g_io_channel_set_encoding (in_from_appletviewer, NULL, &channel_error)
+      != G_IO_STATUS_NORMAL)
+    {
+      if (channel_error)
+        {
+          PLUGIN_ERROR ("Failed to set input channel encoding, '%s'\n",
+                            channel_error->message);
+          g_error_free (channel_error);
+          channel_error = NULL;
+        }
+      else
+        PLUGIN_ERROR ("Failed to set input channel encoding\n");
 
       np_error = NPERR_GENERIC_ERROR;
       goto cleanup_in_from_appletviewer;
