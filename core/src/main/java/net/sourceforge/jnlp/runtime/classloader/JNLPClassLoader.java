@@ -2162,7 +2162,8 @@ public class JNLPClassLoader extends URLClassLoader {
                 }
             }
 
-            tracker.addResource(new File(extractedJarLocation).toURI().toURL(), (VersionString) null);
+            final URL fileURL = new File(extractedJarLocation).toURI().toURL();
+            tracker.addResource(fileURL, (VersionString) null);
 
             URL codebase = file.getCodeBase();
             if (codebase == null) {
@@ -2171,7 +2172,6 @@ public class JNLPClassLoader extends URLClassLoader {
             final SecurityDesc jarSecurity = securityDelegate.getJarPermissions(codebase);
 
             try {
-                URL fileURL = new URL("file://" + extractedJarLocation);
                 if (modernClasspath) {
                     addURL(fileURL);
                     registerJarSecurityLocations(fileURL, fileURL, jarSecurity);
