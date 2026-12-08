@@ -251,6 +251,11 @@ public class Defaults {
                     ValidatorFactory.createBooleanValidator()
             ),
             Setting.createDefault(
+                    ConfigurationConstants.KEY_SECURITY_CHECK_KEYSTORE_INTEGRITY_WITH_PASSWORD,
+                    String.valueOf(true),
+                    ValidatorFactory.createBooleanValidator()
+            ),
+            Setting.createDefault(
                     ConfigurationConstants.KEY_NOSECURITY,
                     String.valueOf(false),
                     ValidatorFactory.createBooleanValidator()

@@ -37,12 +37,14 @@ import net.adoptopenjdk.icedteaweb.IcedTeaWebConstants;
 import net.adoptopenjdk.icedteaweb.i18n.Translator;
 import net.adoptopenjdk.icedteaweb.logging.Logger;
 import net.adoptopenjdk.icedteaweb.logging.LoggerFactory;
+import net.sourceforge.jnlp.config.ConfigurationConstants;
 import net.sourceforge.jnlp.runtime.JNLPRuntime;
 import net.sourceforge.jnlp.util.logging.OutputController;
 
 import javax.net.ssl.KeyManagerFactory;
 import javax.swing.JOptionPane;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.IOException;
 import java.security.Key;
 import java.security.KeyStore;
@@ -106,6 +108,14 @@ class KeystorePasswordAttempter {
             this.f = f;
         }
 
+        boolean isLoad() {
+            return false;
+        }
+
+        boolean isStore() {
+            return false;
+        }
+
         abstract Key operateKeystore(char[] pass) throws KeyStoreException, NoSuchAlgorithmException, UnrecoverableKeyException, IOException, CertificateException;
 
         abstract String getId();
@@ -124,7 +134,13 @@ class KeystorePasswordAttempter {
     Key unlockKeystore(KeystoreOperation operation) throws KeyStoreException, NoSuchAlgorithmException, UnrecoverableKeyException, IOException, CertificateException {
         final String keyStorePath = operation.f != null ? operation.f.getCanonicalPath() : "Unknown";
         final SavedPassword successfulKey = successfulPerKeystore.get(keyStorePath);
-        LOG.debug("unlockKeyStore: For file {}, found successful pass = {} ",   keyStorePath, successfulKey != null);
+        final boolean checkIntegrity = Boolean.parseBoolean(JNLPRuntime.getConfiguration().getProperty(ConfigurationConstants.KEY_SECURITY_CHECK_KEYSTORE_INTEGRITY_WITH_PASSWORD));
+
+        if (!checkIntegrity && operation.isLoad()) {
+            //loading without password skips the integrity check, so a wrong password can not be the cause of a failure - do not prompt
+            //beware: encrypted entries (e.g. certificates in a PKCS12 file) are not readable without password
+            return operation.operateKeystore(null);
+        }
 
         Exception firstEx = null;
         String messages = "";
@@ -140,6 +156,10 @@ class KeystorePasswordAttempter {
                 //we expect, that any keystore is loaded before read.
                 //so we are writing by correct password
                 //if no successful password was provided during reading, then finish(firstEx); will save us from overwrite
+                if (!checkIntegrity && operation.isStore() && pass != successfulKey) {
+                    //keystore was loaded without password, so the password was never verified
+                    verifyPassword(operation, pass);
+                }
                 final Key result = operation.operateKeystore(pass.pass);
                 //ok we were successful
                 //save the loading password for storing purposes (and another reading too)
@@ -180,6 +200,20 @@ class KeystorePasswordAttempter {
             }
         }
         return null;
+    }
+
+    /**
+     * ks.store() accepts any password, so loading the existing file is the only way to ensure
+     * the keystore is not re-written with a password different from the original one.
+     */
+    private static void verifyPassword(KeystoreOperation operation, SavedPassword pass) throws KeyStoreException, NoSuchAlgorithmException, IOException, CertificateException {
+        if (operation.f != null && operation.f.exists()) {
+            final KeyStore verification = KeyStore.getInstance(operation.ks.getType());
+            try (FileInputStream fis = new FileInputStream(operation.f)) {
+                //throws IOException if password is wrong
+                verification.load(fis, pass.pass);
+            }
+        }
     }
 
     private void addPnewPassword(String s, List<SavedPassword> localPases) {

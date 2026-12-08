@@ -363,6 +363,11 @@ public class SecurityUtil {
                         }
 
                         @Override
+                        boolean isLoad() {
+                            return true;
+                        }
+
+                        @Override
                         Key operateKeystore(char[] pass) throws KeyStoreException, NoSuchAlgorithmException, UnrecoverableKeyException, IOException, CertificateException {
                             if (f == null) {
                                 ks.load(null, pass);
@@ -388,6 +393,11 @@ public class SecurityUtil {
                         @Override
                         String getId() {
                             return "'store keystore'";
+                        }
+
+                        @Override
+                        boolean isStore() {
+                            return true;
                         }
 
                         @Override
