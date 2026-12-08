@@ -299,8 +299,10 @@ public class Launcher {
      */
     private JNLPFile fromUrl(URL location) throws LaunchException {
         final JNLPFileFactory jnlpFileFactory = new JNLPFileFactory();
+        // the already parsed file is passed to the exception, if loading a newer version referenced by its href fails
+        JNLPFile file = null;
         try {
-            JNLPFile file = jnlpFileFactory.create(location, parserSettings);
+            file = jnlpFileFactory.create(location, parserSettings);
 
             boolean isLocal = false;
             boolean haveHref = false;
@@ -332,11 +334,11 @@ public class Launcher {
             }
             return file;
         } catch (ResourceUnavailableException ex) {
-            throw launchError(new JnlpFileLoadException(location, ex));
+            throw launchError(new JnlpFileLoadException(location, file, ex));
         } catch (ParseException ex) {
-            throw launchError(new JnlpFileLoadException(location, ex));
+            throw launchError(new JnlpFileLoadException(location, file, ex));
         } catch (Exception ex) {
-            throw launchError(new JnlpFileLoadException(location, ex));
+            throw launchError(new JnlpFileLoadException(location, file, ex));
         }
     }
 

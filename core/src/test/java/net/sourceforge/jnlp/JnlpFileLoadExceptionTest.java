@@ -28,7 +28,7 @@ public class JnlpFileLoadExceptionTest {
     @Test
     public void serverNotReachable() {
         final ResourceUnavailableException cause = new ResourceUnavailableException(LOCATION, new ConnectException("Connection refused"));
-        final JnlpFileLoadException ex = new JnlpFileLoadException(LOCATION, cause);
+        final JnlpFileLoadException ex = new JnlpFileLoadException(LOCATION, null, cause);
 
         assertSame(cause, ex.getCause());
         assertEquals(LOCATION, ex.getLocation());
@@ -40,7 +40,7 @@ public class JnlpFileLoadExceptionTest {
     @Test
     public void httpStatus() {
         final ResourceUnavailableException cause = new ResourceUnavailableException(LOCATION, new HttpStatusException(LOCATION, 404));
-        final JnlpFileLoadException ex = new JnlpFileLoadException(LOCATION, cause);
+        final JnlpFileLoadException ex = new JnlpFileLoadException(LOCATION, null, cause);
 
         assertEquals("Download Error", ex.getCategory());
         assertEquals("Could not download the JNLP file at '" + LOCATION + "' (HTTP_CLIENT_ERROR, HTTP 404).", ex.getSummary());
@@ -50,7 +50,7 @@ public class JnlpFileLoadExceptionTest {
     @Test
     public void parseError() {
         final ParseException cause = new ParseException("invalid XML");
-        final JnlpFileLoadException ex = new JnlpFileLoadException(LOCATION, cause);
+        final JnlpFileLoadException ex = new JnlpFileLoadException(LOCATION, null, cause);
 
         assertSame(cause, ex.getCause());
         assertEquals("Parse Error", ex.getCategory());
@@ -60,7 +60,7 @@ public class JnlpFileLoadExceptionTest {
     @Test
     public void otherError() {
         final Exception cause = new IllegalStateException("something");
-        final JnlpFileLoadException ex = new JnlpFileLoadException(LOCATION, cause);
+        final JnlpFileLoadException ex = new JnlpFileLoadException(LOCATION, null, cause);
 
         assertSame(cause, ex.getCause());
         assertEquals("Read Error", ex.getCategory());
@@ -93,22 +93,22 @@ public class JnlpFileLoadExceptionTest {
 
     @Test
     public void kindInvalidFile() {
-        assertEquals(INVALID_FILE, new JnlpFileLoadException(LOCATION, new ParseException("invalid XML")).getKind());
+        assertEquals(INVALID_FILE, new JnlpFileLoadException(LOCATION, null, new ParseException("invalid XML")).getKind());
     }
 
     @Test
     public void kindOfOtherExceptionIsDeterminedFromCauseChain() {
         final Exception wrappedUnavailable = new RuntimeException(new ResourceUnavailableException(LOCATION, new ConnectException()));
-        assertEquals(SERVER_NOT_REACHABLE, new JnlpFileLoadException(LOCATION, wrappedUnavailable).getKind());
+        assertEquals(SERVER_NOT_REACHABLE, new JnlpFileLoadException(LOCATION, null, wrappedUnavailable).getKind());
 
         final Exception wrappedParseError = new RuntimeException(new ParseException("invalid XML"));
-        assertEquals(INVALID_FILE, new JnlpFileLoadException(LOCATION, wrappedParseError).getKind());
+        assertEquals(INVALID_FILE, new JnlpFileLoadException(LOCATION, null, wrappedParseError).getKind());
 
-        assertEquals(OTHER, new JnlpFileLoadException(LOCATION, new IllegalStateException("something")).getKind());
+        assertEquals(OTHER, new JnlpFileLoadException(LOCATION, null, new IllegalStateException("something")).getKind());
     }
 
     private static JnlpFileLoadException.Kind kindOf(Throwable downloadProblem) {
-        return new JnlpFileLoadException(LOCATION, new ResourceUnavailableException(LOCATION, downloadProblem)).getKind();
+        return new JnlpFileLoadException(LOCATION, null, new ResourceUnavailableException(LOCATION, downloadProblem)).getKind();
     }
 
     private static URL url(String s) {

@@ -51,7 +51,7 @@ public class JnlpFileLoadErrorDialog {
     public static void show(final JnlpFileLoadException exception) {
         Objects.requireNonNull(exception);
         try {
-            final String applicationName = findApplicationNameInCache(exception.getLocation()).orElse(null);
+            final String applicationName = findApplicationName(exception).orElse(null);
             final String message = createMessage(exception.getKind(), getDisplayName(exception.getLocation(), applicationName));
             final JLabel messageLabel = new JLabel(toHtml(message));
 
@@ -120,6 +120,19 @@ public class JnlpFileLoadErrorDialog {
      */
     static String getDisplayName(final URL location, final String applicationName) {
         return isBlank(applicationName) ? location.toExternalForm() : applicationName.trim();
+    }
+
+    /**
+     * Determines the name of the application. Preferably from the JNLP file which was already parsed before loading failed
+     * (e.g. if only the newer version referenced by its {@code href} could not be loaded),
+     * otherwise from a version of the JNLP file which was cached during an earlier start.
+     */
+    static Optional<String> findApplicationName(final JnlpFileLoadException exception) {
+        final Optional<String> fromParsedFile = exception.getApplicationName();
+        if (fromParsedFile.isPresent()) {
+            return fromParsedFile;
+        }
+        return findApplicationNameInCache(exception.getLocation());
     }
 
     /**
