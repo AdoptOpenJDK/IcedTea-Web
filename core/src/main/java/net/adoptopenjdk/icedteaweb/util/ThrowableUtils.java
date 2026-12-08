@@ -4,7 +4,12 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
-public class ThrowableUtils {
+public final class ThrowableUtils {
+
+    private ThrowableUtils() {
+        throw new RuntimeException("do not instantiate");
+    }
+
     public static <T extends Throwable> Optional<T> findInCauseChain(final Throwable throwable, final Class<T> type) {
         final List<Throwable> visited = new ArrayList<>();
         Throwable current = throwable;

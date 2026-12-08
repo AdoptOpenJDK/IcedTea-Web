@@ -34,13 +34,17 @@ import static net.adoptopenjdk.icedteaweb.i18n.Translator.R;
  * The message names the application. The name is taken from a version of the JNLP file which was cached
  * during an earlier start. If no such version exists, the location of the JNLP file is shown instead.
  */
-public class JnlpFileLoadErrorDialog {
+public final class JnlpFileLoadErrorDialog {
 
     private static final Logger LOG = LoggerFactory.getLogger(JnlpFileLoadErrorDialog.class);
 
     private static final int MESSAGE_WIDTH_IN_PIXEL = 400;
 
     private static final AtomicInteger dialogInstances = new AtomicInteger();
+
+    private JnlpFileLoadErrorDialog() {
+        throw new RuntimeException("do not instantiate");
+    }
 
     /**
      * Must be invoked from the Swing EDT. Blocks until the user closes the dialog.
