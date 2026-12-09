@@ -232,6 +232,12 @@ public class JNLPPolicy extends Policy {
     private Policy getPolicyFromUrl(String policyLocation) {
         LOG.debug("getPolicyFromUrl({})", policyLocation);
         Policy policy = null;
+        if (policyLocation != null && !JvmRuntimeSupport.isSecurityManagerSupported()) {
+            // JEP 486: on Java 24+ the "JavaPolicy" provider no longer exists (Policy.getInstance throws
+            // NoSuchAlgorithmException) and no policy can be enforced without a SecurityManager anyway.
+            LOG.info("Ignoring policy file {}: policy files are not supported on Java 24+ (JEP 486).", policyLocation);
+            return null;
+        }
         if (policyLocation != null) {
             try {
                 final URI policyUri;

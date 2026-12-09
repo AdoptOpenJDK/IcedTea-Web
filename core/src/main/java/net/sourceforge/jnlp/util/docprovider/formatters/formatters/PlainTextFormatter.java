@@ -35,6 +35,7 @@ statement from your version.
 package net.sourceforge.jnlp.util.docprovider.formatters.formatters;
 
 import net.adoptopenjdk.icedteaweb.JavaSystemPropertiesConstants;
+import net.sourceforge.jnlp.runtime.JvmRuntimeSupport;
 import net.sourceforge.jnlp.util.docprovider.TextsProvider;
 
 import java.nio.charset.Charset;
@@ -50,10 +51,30 @@ public class PlainTextFormatter extends ReplacingTextFormatter {
     private final Map<String, Integer> LongestKeys = new TreeMap<>();
     private String currentSection = "none";
     private static final String SUFFIX = "txt";
-    
+
     public static String getLineSeparator() {
-        return java.security.AccessController.doPrivileged(
-                new sun.security.action.GetPropertyAction(JavaSystemPropertiesConstants.LINE_SEPARATOR));
+        // On Java 24+ the sun.security.action package is no longer exported and
+        // AccessController.doPrivileged is a no-op (JEP 486), so the legacy path
+        // throws NoClassDefFoundError. Fall back to the public-API equivalent.
+        // On Java < 24 keep the exact original behaviour to avoid any regression.
+        if (JvmRuntimeSupport.isJava24OrGreater()) {
+            return System.lineSeparator();
+        }
+        return LegacyLineSeparator.get();
+    }
+
+    /**
+     * Holder for the pre-Java-24 implementation. Kept as a nested class so the
+     * JVM does not resolve {@code sun.security.action.GetPropertyAction} on
+     * runtimes where that internal class is unavailable - the nested class is
+     * loaded lazily on first reference, which only happens from
+     * {@link #getLineSeparator()} when running on Java &lt; 24.
+     */
+    private static final class LegacyLineSeparator {
+        static String get() {
+            return java.security.AccessController.doPrivileged(
+                    new sun.security.action.GetPropertyAction(JavaSystemPropertiesConstants.LINE_SEPARATOR));
+        }
     }
 
     private final String paragraphIndentation;

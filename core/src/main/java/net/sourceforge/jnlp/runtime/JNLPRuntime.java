@@ -34,6 +34,8 @@ import net.sourceforge.jnlp.LaunchHandler;
 import net.sourceforge.jnlp.config.ConfigurationConstants;
 import net.sourceforge.jnlp.config.DeploymentConfiguration;
 import net.sourceforge.jnlp.config.PathsAndFiles;
+import net.sourceforge.jnlp.runtime.classloader.CodeBaseClassLoader;
+import net.sourceforge.jnlp.runtime.classloader.JNLPClassLoader;
 import net.sourceforge.jnlp.security.JNLPAuthenticator;
 import net.sourceforge.jnlp.security.KeyStores;
 import net.sourceforge.jnlp.security.SecurityUtil;
@@ -78,6 +80,7 @@ import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.ServiceLoader;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
 
 import static net.sourceforge.jnlp.runtime.ForkingStrategy.IF_JNLP_REQUIRES;
@@ -116,6 +119,12 @@ public class JNLPRuntime {
 
     /** the security manager */
     private static JNLPSecurityManager security;
+
+    /** Guards a one-time WARN when exit-class enforcement is requested but unavailable (Java 24+). */
+    private static final AtomicBoolean noSmExitClassWarned = new AtomicBoolean(false);
+
+    /** Guards a one-time WARN when disableExit() is requested but unavailable (Java 24+). */
+    private static final AtomicBoolean noSmDisableExitWarned = new AtomicBoolean(false);
 
     /** the security policy */
     private static JNLPPolicy policy;
@@ -257,17 +266,29 @@ public class JNLPRuntime {
 
         ServiceManager.setServiceManagerStub(new XServiceManagerStub()); // ignored if we're running under Web Start
 
-        policy = new JNLPPolicy();
-
-        security = new JNLPSecurityManager(); // side effect: create JWindow
+        final boolean smSupported = JvmRuntimeSupport.isSecurityManagerSupported();
+        if (smSupported) {
+            policy = new JNLPPolicy();
+            security = new JNLPSecurityManager(); // side effect: create JWindow
+        } else {
+            // JEP 486: System.setSecurityManager throws UnsupportedOperationException on Java 24+
+            // and no Policy can be installed or enforced. Skip creating the JNLP Policy and
+            // SecurityManager entirely; downstream callers null-check 'policy' and 'security'.
+            LOG.warn("SecurityManager is permanently disabled on Java 24+ (JEP 486). "
+                    + "JNLP sandbox enforcement is DISABLED; running all applications as if -nosecurity was passed.");
+            policy = null;
+            security = null;
+        }
 
         doMainAppContextHacks();
 
         final boolean deploymentNosecurity = Boolean.parseBoolean(getConfiguration().getProperty(ConfigurationConstants.KEY_NOSECURITY));
         final boolean cmdlineNosecurity = !isSecurityEnabled();
-        // Set SecurityEnable to FALSE if either -nosecurity on cmdline or deployment property nosecurity is true
-        setSecurityEnabled(!(deploymentNosecurity || cmdlineNosecurity));
-        LOG.debug("SecurityEnabled = {} cmdLine nosecurity = {} deployment nosecurity = {}", isSecurityEnabled(), cmdlineNosecurity, deploymentNosecurity);
+        // Set SecurityEnable to FALSE if either -nosecurity on cmdline or deployment property nosecurity is true,
+        // or if the JVM does not support installing a SecurityManager (Java 24+).
+        setSecurityEnabled(smSupported && !(deploymentNosecurity || cmdlineNosecurity));
+        LOG.debug("SecurityEnabled = {} cmdLine nosecurity = {} deployment nosecurity = {} smSupported = {}",
+                isSecurityEnabled(), cmdlineNosecurity, deploymentNosecurity, smSupported);
         if (isSecurityEnabled() && forkingStrategy.mayRunManagedApplication()) {
             Policy.setPolicy(policy); // do first b/c our SM blocks setPolicy
             System.setSecurityManager(security);
@@ -313,6 +334,10 @@ public class JNLPRuntime {
     }
 
     public static void reloadPolicy() {
+        if (policy == null) {
+            // Java 24+ (JEP 486): no JNLP policy is installed, nothing to refresh.
+            return;
+        }
         LOG.debug("Start JNLPRuntime.reloadPolicy()");
         policy.refresh();
         LOG.debug("End JNLPRuntime.reloadPolicy()");
@@ -599,6 +624,16 @@ public class JNLPRuntime {
      */
     public static void setExitClass(Class<?> exitClass) {
         checkExitClass();
+        if (security == null) {
+            // JEP 486: no SecurityManager => no checkExit() interception possible.
+            // We log once and treat the call as a no-op; callers must not rely on
+            // exit-class enforcement when isSecurityManagerSupported() == false.
+            if (noSmExitClassWarned.compareAndSet(false, true)) {
+                LOG.warn("setExitClass({}) ignored: SecurityManager is unavailable on Java 24+ "
+                        + "(JEP 486); System.exit() cannot be intercepted.", exitClass);
+            }
+            return;
+        }
         security.setExitClass(exitClass);
     }
 
@@ -608,6 +643,15 @@ public class JNLPRuntime {
      * Once disabled, exit cannot be re-enabled for the duration of the JVM instance
      */
     public static void disableExit() {
+        if (security == null) {
+            // JEP 486: without a SecurityManager, checkExit() is never invoked by the JVM,
+            // so we cannot prevent System.exit(). Log once and continue.
+            if (noSmDisableExitWarned.compareAndSet(false, true)) {
+                LOG.warn("disableExit() ignored: SecurityManager is unavailable on Java 24+ "
+                        + "(JEP 486); applications can terminate the JVM via System.exit().");
+            }
+            return;
+        }
         security.disableExit();
     }
 
@@ -616,7 +660,51 @@ public class JNLPRuntime {
      * determined.
      */
     public static ApplicationInstance getApplication() {
-        return security.getApplication();
+        if (security != null) {
+            return security.getApplication();
+        }
+        // Java 24+ path: no SecurityManager available, fall back to walking the
+        // context-classloader chain of the current thread. This works because
+        // Launcher#setContextClassLoaderForAllThreads installs the app's
+        // JNLPClassLoader as the CCL on every thread in the app's ThreadGroup
+        // before main() is invoked, so JNLP services querying the "current
+        // application" from app code (XSingleInstanceService, XBasicService,
+        // XPersistenceService, XDownloadService, JNLPPolicy, ServiceUtil, ...)
+        // still resolve to the right ApplicationInstance.
+        return findApplicationViaContextClassLoader(Thread.currentThread());
+    }
+
+    /**
+     * SecurityManager-free equivalent of the primary lookup path that
+     * {@link JNLPSecurityManager#getApplication(Thread, Class[], int)} performs:
+     * walk the context classloader chain of {@code thread} until a
+     * {@link JNLPClassLoader} with a non-null {@link ApplicationInstance} is found.
+     *
+     * @param thread the thread whose context classloader chain should be searched
+     * @return the resolved {@link ApplicationInstance}, or {@code null} when none can be determined
+     */
+    private static ApplicationInstance findApplicationViaContextClassLoader(final Thread thread) {
+        if (thread == null) {
+            return null;
+        }
+        ClassLoader cl = thread.getContextClassLoader();
+        while (cl != null) {
+            // Same unwrapping logic as JNLPSecurityManager#getJnlpClassLoader.
+            if (cl instanceof CodeBaseClassLoader) {
+                cl = ((CodeBaseClassLoader) cl).getParentJNLPClassLoader();
+                if (cl == null) {
+                    return null;
+                }
+            }
+            if (cl instanceof JNLPClassLoader) {
+                final ApplicationInstance app = ((JNLPClassLoader) cl).getApplication();
+                if (app != null) {
+                    return app;
+                }
+            }
+            cl = cl.getParent();
+        }
+        return null;
     }
 
     /**
