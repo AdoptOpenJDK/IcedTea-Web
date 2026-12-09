@@ -55,9 +55,7 @@ import java.security.cert.Certificate;
 import java.security.cert.CertificateException;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 
 class KeystorePasswordAttempter {
 
@@ -65,8 +63,8 @@ class KeystorePasswordAttempter {
 
     private static final char[] DEFAULT_PASSWORD = "changeit".toCharArray();
 
-    private static char[] getTrustedCertsPassword() {
-        return DEFAULT_PASSWORD;
+    static char[] getTrustedCertsPassword() {
+        return DEFAULT_PASSWORD.clone();
     }
 
     static class SavedPassword {
@@ -124,7 +122,6 @@ class KeystorePasswordAttempter {
 
     static final KeystorePasswordAttempter INSTANCE = new KeystorePasswordAttempter(new SavedPassword(getTrustedCertsPassword()));
     private final List<SavedPassword> passes;
-    private final Map<String, SavedPassword> successfulPerKeystore = new HashMap<>();
 
     private KeystorePasswordAttempter(SavedPassword... initialPasswords) {
         passes = new ArrayList<>(initialPasswords.length);
@@ -133,41 +130,47 @@ class KeystorePasswordAttempter {
 
     Key unlockKeystore(KeystoreOperation operation) throws KeyStoreException, NoSuchAlgorithmException, UnrecoverableKeyException, IOException, CertificateException {
         final String keyStorePath = operation.f != null ? operation.f.getCanonicalPath() : "Unknown";
-        final SavedPassword successfulKey = successfulPerKeystore.get(keyStorePath);
         final boolean checkIntegrity = Boolean.parseBoolean(JNLPRuntime.getConfiguration().getProperty(ConfigurationConstants.KEY_SECURITY_CHECK_KEYSTORE_INTEGRITY_WITH_PASSWORD));
 
         if (!checkIntegrity && operation.isLoad()) {
             //loading without password skips the integrity check, so a wrong password can not be the cause of a failure - do not prompt
             //beware: encrypted entries (e.g. certificates in a PKCS12 file) are not readable without password
+            LOG.debug("Loading keystore {} without password integrity verification", keyStorePath);
             return operation.operateKeystore(null);
         }
 
         Exception firstEx = null;
         String messages = "";
-        final List<SavedPassword>  localPasses = new ArrayList<>();
-        if (successfulKey != null) {
-            //successful must be first. If it is not, then writing to keystore by illegal password, will kill keystore's integrity
-            localPasses.add(successfulKey);
+        final List<SavedPassword> localPasses = new ArrayList<>();
+        if (operation.isLoad() || operation.isStore()) {
+            localPasses.add(new SavedPassword(getTrustedCertsPassword()));
+        } else {
+            localPasses.addAll(passes);
         }
-        localPasses.addAll(passes);
         for (int i = 0; i < localPasses.size(); i++) {
             final SavedPassword pass = localPasses.get(i);
+            boolean passwordVerified = false;
             try {
-                //we expect, that any keystore is loaded before read.
-                //so we are writing by correct password
-                //if no successful password was provided during reading, then finish(firstEx); will save us from overwrite
-                if (!checkIntegrity && operation.isStore() && pass != successfulKey) {
-                    //keystore was loaded without password, so the password was never verified
+                if (operation.isStore()) {
                     verifyPassword(operation, pass);
+                    passwordVerified = true;
+                    if (operation.f != null) {
+                        LOG.debug("Verified password for keystore {}; proceeding with save", keyStorePath);
+                    }
                 }
                 final Key result = operation.operateKeystore(pass.pass);
-                //ok we were successful
-                //save the loading password for storing purposes (and another reading too)
-                if (operation.f != null) {
-                    successfulPerKeystore.put(keyStorePath, pass);
+                if (operation.isStore()) {
+                    LOG.debug("Saved keystore {}", keyStorePath);
                 }
                 return result;
             } catch (KeyStoreException | NoSuchAlgorithmException | UnrecoverableKeyException | IOException | CertificateException ex) {
+                if (operation.isStore() && (passwordVerified || !(ex instanceof IOException)
+                        || !(ex.getCause() instanceof UnrecoverableKeyException))) {
+                    if (passwordVerified) {
+                        LOG.debug("Failed to save keystore {} after password verification", keyStorePath);
+                    }
+                    throw ex;
+                }
                 if (firstEx == null) {
                     firstEx = ex;
                 }
@@ -177,11 +180,12 @@ class KeystorePasswordAttempter {
                 if (i + 1 == localPasses.size()) {
                     String s1 = Translator.R("KSresultUntilNow", messages, operation.getId(), keyStorePath, localPasses.size());
                     LOG.info(s1);
-                    LOG.info("Invalid password For keystore {} ?", keyStorePath);
+                    LOG.debug("Keystore {} attempt failed; prompting for a password", keyStorePath);
                     if (JNLPRuntime.isHeadless()) {
                         OutputController.getLogger().printOutLn(s1 + "\n" + Translator.R("KSheadlesWarning"));
                         final String s = OutputController.getLogger().readLine();
-                        if (s == null || s.trim().isEmpty()) {
+                        if (s == null || (operation.isStore() ? s.isEmpty() : s.trim().isEmpty())) {
+                            LOG.debug("Password prompt cancelled for keystore {}", keyStorePath);
                             finish(firstEx);
                         } else {
                             addPnewPassword(s, localPasses);
@@ -189,6 +193,7 @@ class KeystorePasswordAttempter {
                     } else {
                         final String s = JOptionPane.showInputDialog(null, s1 + "\n" + Translator.R("KSnwPassHelp"), Translator.R("KSTitle"), JOptionPane.OK_CANCEL_OPTION);
                         if (s == null) {
+                            LOG.debug("Password prompt cancelled for keystore {}", keyStorePath);
                             finish(firstEx);
                         } else {
                             addPnewPassword(s, localPasses);
@@ -207,8 +212,8 @@ class KeystorePasswordAttempter {
      * the keystore is not re-written with a password different from the original one.
      */
     private static void verifyPassword(KeystoreOperation operation, SavedPassword pass) throws KeyStoreException, NoSuchAlgorithmException, IOException, CertificateException {
-        if (operation.f != null && operation.f.exists()) {
-            final KeyStore verification = KeyStore.getInstance(operation.ks.getType());
+        if (operation.f != null) {
+            final KeyStore verification = KeyStore.getInstance(operation.ks.getType(), operation.ks.getProvider());
             try (FileInputStream fis = new FileInputStream(operation.f)) {
                 //throws IOException if password is wrong
                 verification.load(fis, pass.pass);

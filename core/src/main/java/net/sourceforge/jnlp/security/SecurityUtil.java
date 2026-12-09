@@ -40,6 +40,7 @@ import net.adoptopenjdk.icedteaweb.logging.Logger;
 import net.adoptopenjdk.icedteaweb.logging.LoggerFactory;
 import net.sourceforge.jnlp.security.KeyStores.Level;
 import net.sourceforge.jnlp.security.KeyStores.Type;
+import net.sourceforge.jnlp.util.RestrictedFileUtils;
 
 import javax.net.ssl.KeyManagerFactory;
 import java.io.File;
@@ -386,6 +387,14 @@ public class SecurityUtil {
     }
 
     public static void storeKeyStore(KeyStore ks, File f) throws KeyStoreException, IOException, NoSuchAlgorithmException, CertificateException {
+        if (f != null && !f.exists()) {
+            RestrictedFileUtils.createRestrictedFile(f);
+            LOG.debug("Created keystore file {}", f);
+            try (FileOutputStream fos = new FileOutputStream(f)) {
+                ks.store(fos, KeystorePasswordAttempter.getTrustedCertsPassword());
+            }
+            return;
+        }
         try {
             KeystorePasswordAttempter.INSTANCE.unlockKeystore(
                     new KeystorePasswordAttempter.KeystoreOperation(ks, f) {
