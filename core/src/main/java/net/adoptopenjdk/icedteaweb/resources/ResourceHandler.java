@@ -16,8 +16,6 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Future;
 
-import static net.adoptopenjdk.icedteaweb.resources.ResourceStatus.DOWNLOADED;
-import static net.adoptopenjdk.icedteaweb.resources.ResourceStatus.ERROR;
 import static net.sourceforge.jnlp.cache.CacheUtil.isNonCacheable;
 import static net.sourceforge.jnlp.util.UrlUtils.FILE_PROTOCOL;
 import static net.sourceforge.jnlp.util.UrlUtils.decodeUrlQuietly;
@@ -51,7 +49,7 @@ class ResourceHandler {
     }
 
     private static Resource initNoneCacheableResources(final Resource resource) {
-        resource.setStatus(DOWNLOADED);
+        resource.setDownloaded();
         if (resource.getLocation().getProtocol().equals(FILE_PROTOCOL)) {
             final File file = new File(decodeUrlQuietly(resource.getLocation()).getPath());
             resource.setSize(file.length());
@@ -71,7 +69,7 @@ class ResourceHandler {
                 numErrors += 1;
                 if (numErrors >= 3) {
                     LOG.debug("Exception while processing resource '{}'", resource.getSimpleName(), e);
-                    resource.setStatus(ERROR);
+                    resource.setError(e);
                     throw e;
                 }
             }

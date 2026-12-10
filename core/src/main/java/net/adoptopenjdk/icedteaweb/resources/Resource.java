@@ -16,7 +16,6 @@
 
 package net.adoptopenjdk.icedteaweb.resources;
 
-import net.adoptopenjdk.icedteaweb.Assert;
 import net.adoptopenjdk.icedteaweb.jnlp.version.VersionString;
 import net.sourceforge.jnlp.DownloadOptions;
 import net.sourceforge.jnlp.util.UrlUtils;
@@ -89,6 +88,9 @@ public class Resource {
 
     /** the status of the resource */
     private volatile ResourceStatus status = INCOMPLETE;
+
+    /** the cause why the resource could not be obtained (only meaningful if status is ERROR) */
+    private volatile Throwable downloadError;
 
     /**
      * Create a resource.
@@ -240,13 +242,39 @@ public class Resource {
     }
 
     /**
-     * Changes the status.
-     *
-     * @param status a collection of status flags to set
+     * Changes the status to downloaded.
      */
-    public void setStatus(ResourceStatus status) {
-        Assert.requireNonNull(status, "status");
-        this.status = status;
+    public void setDownloaded() {
+        this.status = DOWNLOADED;
+        this.downloadError = null;
+    }
+
+    /**
+     * Marks this resource as failed without a cause.
+     *
+     */
+    public void setError() {
+        this.status = ERROR;
+        this.downloadError = null;
+    }
+
+    /**
+     * Marks this resource as failed and remembers the cause of the failure.
+     *
+     * @param cause the reason why the resource could not be obtained, may be null if unknown
+     */
+    public void setError(final Throwable cause) {
+        this.status = ERROR;
+        if (cause != null) {
+            this.downloadError = cause;
+        }
+    }
+
+    /**
+     * @return the cause why this resource could not be obtained, if known.
+     */
+    public Optional<Throwable> getDownloadError() {
+        return hasStatus(ERROR) ? Optional.ofNullable(downloadError) : Optional.empty();
     }
 
     public DownloadOptions getDownloadOptions() {
