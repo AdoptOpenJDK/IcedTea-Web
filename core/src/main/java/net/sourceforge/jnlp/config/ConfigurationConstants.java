@@ -148,6 +148,12 @@ public interface ConfigurationConstants {
      */
     String KEY_SECURITY_DISABLE_RESTRICTED_FILES = "deployment.security.itw.disablerestrictedfiles";
 
+    /**
+     * Boolean. Load keystores with password and thereby check their integrity if true.
+     * If false keystores are loaded without password, the password is only requested (and verified) when storing.
+     */
+    String KEY_SECURITY_CHECK_KEYSTORE_INTEGRITY_WITH_PASSWORD = "deployment.security.itw.checkKeystoreIntegrityWithPassword";
+
     String KEY_STRICT_JNLP_CLASSLOADER = "deployment.jnlpclassloader.strict";
 
     /**
