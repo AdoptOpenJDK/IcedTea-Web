@@ -6,8 +6,6 @@ import net.adoptopenjdk.icedteaweb.logging.LoggerFactory;
 import net.adoptopenjdk.icedteaweb.resources.Resource;
 import net.adoptopenjdk.icedteaweb.resources.cache.Cache;
 
-import static net.adoptopenjdk.icedteaweb.resources.ResourceStatus.ERROR;
-
 /**
  * Class to initialize resources in case the application runs in offline mode.
  */
@@ -25,7 +23,7 @@ class OfflineResourceInitializer extends BaseResourceInitializer {
             return initFromCache(version);
         } else {
             LOG.warn("Resource '{}' not found in cache. Continuing but you may experience errors", resource.getLocation());
-            resource.setStatus(ERROR);
+            resource.setError();
             return new InitializationResult();
         }
 

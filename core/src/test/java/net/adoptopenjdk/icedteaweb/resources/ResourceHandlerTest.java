@@ -35,6 +35,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import static net.adoptopenjdk.icedteaweb.resources.ResourceStatus.DOWNLOADED;
 import static net.adoptopenjdk.icedteaweb.resources.ResourceStatus.ERROR;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 @NotThreadSafe
@@ -179,6 +180,38 @@ public class ResourceHandlerTest extends NoStdOutErrTest {
         ResourceHandler.putIntoCache(resource, executor()).get();
 
         assertTrue(resource.hasStatus(ERROR));
+    }
+
+    @Test
+    public void testDownloadNotExistingResourceProvidesHttpStatusAsError() throws Exception {
+        final URL location = new URL(downloadServer.getUrl() + "/notexistingfile-with-status");
+        final Resource resource = Resource.createOrGetResource(location, null, null, UpdatePolicy.NEVER);
+
+        ResourceHandler.putIntoCache(resource, executor()).get();
+
+        assertTrue(resource.hasStatus(ERROR));
+        final Throwable error = resource.getDownloadError().orElseThrow(() -> new AssertionError("no download error"));
+        assertTrue("unexpected error " + error, error instanceof HttpStatusException);
+        assertEquals(404, ((HttpStatusException) error).getStatusCode());
+
+        final ResourceUnavailableException ex = new ResourceUnavailableException(location, error);
+        assertEquals(ResourceUnavailableException.Reason.HTTP_CLIENT_ERROR, ex.getReason());
+        assertEquals(Integer.valueOf(404), ex.getHttpStatusCode().orElse(null));
+        assertFalse(ex.isServerNotReachable());
+    }
+
+    @Test
+    public void testDownloadFromNotRunningServerProvidesConnectionFailedAsError() throws Exception {
+        final URL location = new URL("http://localhost:" + ServerAccess.findFreePort() + "/some.jnlp");
+        final Resource resource = Resource.createOrGetResource(location, null, null, UpdatePolicy.NEVER);
+
+        ResourceHandler.putIntoCache(resource, executor()).get();
+
+        assertTrue(resource.hasStatus(ERROR));
+        final Throwable error = resource.getDownloadError().orElseThrow(() -> new AssertionError("no download error"));
+        final ResourceUnavailableException ex = new ResourceUnavailableException(location, error);
+        assertEquals("unexpected error " + error, ResourceUnavailableException.Reason.CONNECTION_FAILED, ex.getReason());
+        assertTrue(ex.isServerNotReachable());
     }
 
     private void setupFile(String fileName, String text) throws Exception {
