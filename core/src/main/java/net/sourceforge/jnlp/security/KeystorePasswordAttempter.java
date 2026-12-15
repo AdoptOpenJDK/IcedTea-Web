@@ -146,11 +146,12 @@ class KeystorePasswordAttempter {
         String messages = "";
         final List<SavedPassword> localPasses = new ArrayList<>();
         if (operation.isLoad() || operation.isStore()) {
-            final SavedPassword successful = successfulPerKeystore.get(keyStorePath);
-            if (successful != null) {
-                localPasses.add(successful);
+            final SavedPassword successfulKey = successfulPerKeystore.get(keyStorePath);
+            if (successfulKey != null) {
+                //successful must be first. If it is not, then writing to keystore by illegal password, will kill keystore's integrity
+                localPasses.add(successfulKey);
             }
-            if (successful == null || !Arrays.equals(successful.pass, DEFAULT_PASSWORD)) {
+            if (successfulKey == null || !Arrays.equals(successfulKey.pass, DEFAULT_PASSWORD)) {
                 localPasses.add(new SavedPassword(getTrustedCertsPassword()));
             }
         } else {
