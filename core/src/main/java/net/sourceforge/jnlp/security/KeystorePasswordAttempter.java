@@ -50,13 +50,18 @@ import java.security.Key;
 import java.security.KeyStore;
 import java.security.KeyStoreException;
 import java.security.NoSuchAlgorithmException;
+import java.security.UnrecoverableEntryException;
 import java.security.UnrecoverableKeyException;
 import java.security.cert.Certificate;
 import java.security.cert.CertificateException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
 
 class KeystorePasswordAttempter {
@@ -125,6 +130,13 @@ class KeystorePasswordAttempter {
     static final KeystorePasswordAttempter INSTANCE = new KeystorePasswordAttempter(new SavedPassword(getTrustedCertsPassword()));
     private final List<SavedPassword> passes;
     private final Map<String, SavedPassword> successfulPerKeystore = new ConcurrentHashMap<>();
+    /**
+     * Keystores loaded without password, mapped to the aliases which were visible after that load.
+     * Entries which are encrypted in the file (e.g. certificates in a PKCS12 file) are not visible then and must be
+     * restored from the file before such a keystore is stored, otherwise they would be lost.
+     * KeyStore does not override equals/hashCode, so this map works on identity and does not keep keystores alive.
+     */
+    private final Map<KeyStore, Set<String>> loadedWithoutPassword = Collections.synchronizedMap(new WeakHashMap<>());
 
     private KeystorePasswordAttempter(SavedPassword... initialPasswords) {
         passes = new ArrayList<>(initialPasswords.length);
@@ -139,7 +151,9 @@ class KeystorePasswordAttempter {
             //loading without password skips the integrity check, so a wrong password can not be the cause of a failure - do not prompt
             //beware: encrypted entries (e.g. certificates in a PKCS12 file) are not readable without password
             LOG.debug("Loading keystore {} without password integrity verification", keyStorePath);
-            return operation.operateKeystore(null);
+            final Key result = operation.operateKeystore(null);
+            loadedWithoutPassword.put(operation.ks, new HashSet<>(Collections.list(operation.ks.aliases())));
+            return result;
         }
 
         Exception firstEx = null;
@@ -162,15 +176,20 @@ class KeystorePasswordAttempter {
             boolean passwordVerified = false;
             try {
                 if (operation.isStore()) {
-                    verifyPassword(operation, pass);
+                    final KeyStore onDisk = verifyPassword(operation, pass);
                     passwordVerified = true;
-                    if (operation.f != null) {
+                    if (onDisk != null) {
                         LOG.debug("Verified password for keystore {}; proceeding with save", keyStorePath);
+                        restoreEntriesHiddenByPasswordlessLoad(operation.ks, onDisk, pass, keyStorePath);
                     }
                 }
                 final Key result = operation.operateKeystore(pass.pass);
                 if (operation.f != null) {
                     successfulPerKeystore.put(keyStorePath, pass);
+                }
+                if (operation.isLoad() || operation.isStore()) {
+                    //loaded with password, or stored after restoring hidden entries: the keystore holds every entry of the file
+                    loadedWithoutPassword.remove(operation.ks);
                 }
                 if (operation.isStore()) {
                     LOG.debug("Saved keystore {}", keyStorePath);
@@ -224,12 +243,38 @@ class KeystorePasswordAttempter {
      * ks.store() accepts any password, so loading the existing file is the only way to ensure
      * the keystore is not re-written with a password different from the original one.
      */
-    private static void verifyPassword(KeystoreOperation operation, SavedPassword pass) throws KeyStoreException, NoSuchAlgorithmException, IOException, CertificateException {
-        if (operation.f != null) {
-            final KeyStore verification = KeyStore.getInstance(operation.ks.getType(), operation.ks.getProvider());
-            try (FileInputStream fis = new FileInputStream(operation.f)) {
-                //throws IOException if password is wrong
-                verification.load(fis, pass.pass);
+    private static KeyStore verifyPassword(KeystoreOperation operation, SavedPassword pass) throws KeyStoreException, NoSuchAlgorithmException, IOException, CertificateException {
+        if (operation.f == null) {
+            return null;
+        }
+        final KeyStore verification = KeyStore.getInstance(operation.ks.getType(), operation.ks.getProvider());
+        try (FileInputStream fis = new FileInputStream(operation.f)) {
+            //throws IOException if password is wrong
+            verification.load(fis, pass.pass);
+        }
+        return verification;
+    }
+
+    /**
+     * A keystore loaded without password may miss entries which are encrypted in the file. Copies those entries from
+     * the file (loaded with the verified password) into the keystore about to be stored. Entries which were visible
+     * at load time and are now missing were removed on purpose and are not restored.
+     */
+    private void restoreEntriesHiddenByPasswordlessLoad(KeyStore ks, KeyStore onDisk, SavedPassword pass, String keyStorePath) throws KeyStoreException, NoSuchAlgorithmException {
+        final Set<String> visibleAtLoad = loadedWithoutPassword.get(ks);
+        if (visibleAtLoad == null) {
+            return;
+        }
+        for (String alias : Collections.list(onDisk.aliases())) {
+            if (visibleAtLoad.contains(alias) || ks.containsAlias(alias)) {
+                continue;
+            }
+            final KeyStore.ProtectionParameter protection = onDisk.isKeyEntry(alias) ? new KeyStore.PasswordProtection(pass.pass) : null;
+            try {
+                ks.setEntry(alias, onDisk.getEntry(alias, protection), protection);
+                LOG.debug("Restored entry '{}' of keystore {} which was not readable without password", alias, keyStorePath);
+            } catch (UnrecoverableEntryException ex) {
+                throw new KeyStoreException("Cannot restore entry '" + alias + "' of keystore " + keyStorePath, ex);
             }
         }
     }

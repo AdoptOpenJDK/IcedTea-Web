@@ -250,6 +250,68 @@ public class KeystoreFileTest {
     }
 
     @Test
+    public void keepsEntriesHiddenByPasswordlessLoadWhenStoring() throws Exception {
+        KeyStore roots = KeyStore.getInstance("JKS");
+        try (FileInputStream input = new FileInputStream(new File(System.getProperty("java.home"), "lib/security/cacerts"))) {
+            roots.load(input, null);
+        }
+        Enumeration<String> aliases = roots.aliases();
+        Certificate first = roots.getCertificate(aliases.nextElement());
+        Certificate second = roots.getCertificate(aliases.nextElement());
+        Certificate added = roots.getCertificate(aliases.nextElement());
+
+        File file = folder.newFile();
+        char[] password = "secret".toCharArray();
+        KeyStore pkcs12 = KeyStore.getInstance("PKCS12");
+        pkcs12.load(null, null);
+        pkcs12.setCertificateEntry("first", first);
+        pkcs12.setCertificateEntry("second", second);
+        try (FileOutputStream output = new FileOutputStream(file)) {
+            pkcs12.store(output, password);
+        }
+
+        DeploymentConfiguration configuration = JNLPRuntime.getConfiguration();
+        String previousIntegrity = configuration.getProperty(KEY_SECURITY_CHECK_KEYSTORE_INTEGRITY_WITH_PASSWORD);
+        boolean previousIntegrityLocked = configuration.isLocked(KEY_SECURITY_CHECK_KEYSTORE_INTEGRITY_WITH_PASSWORD);
+        boolean previousHeadless = JNLPRuntime.isHeadless();
+        JNLPRuntime.setHeadless(true);
+        OutputController.getLogger().setInOutErrController(new StdInOutErrController(
+                new ByteArrayOutputStream(), new ByteArrayOutputStream()) {
+            @Override
+            public synchronized String readLine() {
+                return new String(password);
+            }
+        });
+        try {
+            configuration.unlock(KEY_SECURITY_CHECK_KEYSTORE_INTEGRITY_WITH_PASSWORD);
+            configuration.setProperty(KEY_SECURITY_CHECK_KEYSTORE_INTEGRITY_WITH_PASSWORD, "false");
+            KeyStore loaded = KeyStore.getInstance("JKS");
+            SecurityUtil.loadKeyStore(loaded, file);
+            //precondition: certificates of a PKCS12 file are encrypted and not readable without password
+            assertEquals(0, loaded.size());
+
+            loaded.setCertificateEntry("added", added);
+            SecurityUtil.storeKeyStore(loaded, file);
+        } finally {
+            configuration.setProperty(KEY_SECURITY_CHECK_KEYSTORE_INTEGRITY_WITH_PASSWORD, previousIntegrity);
+            if (previousIntegrityLocked) {
+                configuration.lock(KEY_SECURITY_CHECK_KEYSTORE_INTEGRITY_WITH_PASSWORD);
+            }
+            OutputController.getLogger().setInOutErrController(StdInOutErrController.getInstance());
+            JNLPRuntime.setHeadless(previousHeadless);
+        }
+
+        KeyStore reopened = KeyStore.getInstance("PKCS12");
+        try (FileInputStream input = new FileInputStream(file)) {
+            reopened.load(input, password);
+        }
+        assertEquals(3, reopened.size());
+        assertEquals(first, reopened.getCertificate("first"));
+        assertEquals(second, reopened.getCertificate("second"));
+        assertEquals(added, reopened.getCertificate("added"));
+    }
+
+    @Test
     public void asksAgainWhenRememberedPasswordDoesNotMatchCurrentKeystore() throws Exception {
         File file = folder.newFile();
         char[] originalPassword = "original-password".toCharArray();
