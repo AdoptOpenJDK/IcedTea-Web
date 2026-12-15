@@ -102,10 +102,12 @@ public class JEditorPaneBasedExceptionDialogTest {
 
     @Test
     public void getTextTest() {
-        String s1 = JEditorPaneBasedExceptionDialog.getText(ex, l, ai, new Date());
-        String s2 = JEditorPaneBasedExceptionDialog.getText(ex, l, null, new Date());
-        String s3 = JEditorPaneBasedExceptionDialog.getText(ex, null, ai, new Date());
-        String s4 = JEditorPaneBasedExceptionDialog.getText(null, l, ai, new Date());
+        Date shown = new Date(0L);
+        String s1 = JEditorPaneBasedExceptionDialog.getText(ex, l, ai, shown);
+        String s2 = JEditorPaneBasedExceptionDialog.getText(ex, l, null, shown);
+        String s3 = JEditorPaneBasedExceptionDialog.getText(ex, null, ai, shown);
+        String s4 = JEditorPaneBasedExceptionDialog.getText(null, l, ai, shown);
+
         assertHtml(s1);
         assertHtml(s2);
         assertHtml(s3);
@@ -122,10 +124,10 @@ public class JEditorPaneBasedExceptionDialogTest {
         assertFullException(s2, true);
         assertFullException(s3, true);
         assertFullException(s4, false);
-        JEditorPaneBasedExceptionDialog d1 = new JEditorPaneBasedExceptionDialog(null, false, ex, ec, ai);
-        JEditorPaneBasedExceptionDialog d2 = new JEditorPaneBasedExceptionDialog(null, false, ex, ec, null);
-        JEditorPaneBasedExceptionDialog d3 = new JEditorPaneBasedExceptionDialog(null, false, ex, null, ai);
-        JEditorPaneBasedExceptionDialog d4 = new JEditorPaneBasedExceptionDialog(null, false, null, ec, ai);
+        JEditorPaneBasedExceptionDialog d1 = new JEditorPaneBasedExceptionDialog(null, false, ex, ec, ai, shown);
+        JEditorPaneBasedExceptionDialog d2 = new JEditorPaneBasedExceptionDialog(null, false, ex, ec, null, shown);
+        JEditorPaneBasedExceptionDialog d3 = new JEditorPaneBasedExceptionDialog(null, false, ex, null, ai, shown);
+        JEditorPaneBasedExceptionDialog d4 = new JEditorPaneBasedExceptionDialog(null, false, null, ec, ai, shown);
         Assert.assertTrue("message from dialog must be same as pattern", d1.getMessage().equals(s1));
         Assert.assertTrue("message from dialog must be same as pattern", d2.getMessage().equals(s2));
         Assert.assertTrue("message from dialog must be same as pattern", d3.getMessage().equals(s3));

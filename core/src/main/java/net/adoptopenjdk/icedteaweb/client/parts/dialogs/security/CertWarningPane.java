@@ -50,7 +50,6 @@ import net.sourceforge.jnlp.security.KeyStores;
 import net.sourceforge.jnlp.security.KeyStores.Level;
 import net.sourceforge.jnlp.security.KeyStores.Type;
 import net.sourceforge.jnlp.security.SecurityUtil;
-import net.sourceforge.jnlp.util.RestrictedFileUtils;
 
 import javax.swing.BorderFactory;
 import javax.swing.BoxLayout;
@@ -336,9 +335,6 @@ public class CertWarningPane extends SecurityDialogPanel {
             X509Certificate c = (X509Certificate) parent.getCertVerifier().getPublisher(null);
             CertificateUtils.addToKeyStore(c, ks);
             File keyStoreFile = KeyStores.getKeyStoreLocation(Level.USER, Type.CERTS).getFile();
-            if (!keyStoreFile.isFile()) {
-                RestrictedFileUtils.createRestrictedFile(keyStoreFile);
-            }
             SecurityUtil.storeKeyStore(ks, keyStoreFile);
             LOG.debug("certificate is now permanently trusted");
         } catch (Exception ex) {

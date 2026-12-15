@@ -94,8 +94,12 @@ public class JEditorPaneBasedExceptionDialog extends JDialog implements Hyperlin
 
     /** Creates new form JEditorPaneBasedExceptionDialog */
     public JEditorPaneBasedExceptionDialog(java.awt.Frame parent, boolean modal, Throwable ex, InformationElement information, String anotherInfo) {
+        this(parent, modal, ex, information, anotherInfo, new Date());
+    }
+
+    JEditorPaneBasedExceptionDialog(java.awt.Frame parent, boolean modal, Throwable ex, InformationElement information, String anotherInfo, Date shown) {
         super(parent, modal);
-        shown = new Date();
+        this.shown = shown;
         initComponents();
         htmlErrorAndHelpPanel.setContentType("text/html");
         htmlErrorAndHelpPanel.setEditable(false);
