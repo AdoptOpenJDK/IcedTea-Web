@@ -17,6 +17,7 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.security.KeyStore;
+import java.security.KeyStoreException;
 import java.security.cert.Certificate;
 import java.util.Enumeration;
 
@@ -25,6 +26,7 @@ import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 
 public class KeystoreFileTest {
 
@@ -109,6 +111,21 @@ public class KeystoreFileTest {
             reopened.load(input, "changeit".toCharArray());
         }
         assertEquals(0, reopened.size());
+    }
+
+    @Test
+    public void leavesNoFileBehindWhenCreatingKeystoreFails() throws Exception {
+        File file = new File(folder.getRoot(), "trusted.certs");
+        KeyStore uninitialized = KeyStore.getInstance("JKS");
+        try {
+            SecurityUtil.storeKeyStore(uninitialized, file);
+            fail("storing an uninitialized keystore must fail");
+        } catch (KeyStoreException expected) {
+            // expected
+        }
+        assertFalse(file.exists());
+        String[] leftovers = folder.getRoot().list();
+        assertEquals(0, leftovers == null ? 0 : leftovers.length);
     }
 
     @Test

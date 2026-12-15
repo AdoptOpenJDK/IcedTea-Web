@@ -47,6 +47,9 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.security.Key;
 import java.security.KeyStore;
 import java.security.KeyStoreException;
@@ -54,6 +57,7 @@ import java.security.NoSuchAlgorithmException;
 import java.security.UnrecoverableKeyException;
 import java.security.cert.Certificate;
 import java.security.cert.CertificateException;
+import java.time.Instant;
 
 import static net.adoptopenjdk.icedteaweb.JavaSystemPropertiesConstants.SSL_TRUST_STORE;
 import static net.adoptopenjdk.icedteaweb.JavaSystemPropertiesConstants.SSL_TRUST_STORE_PASSWORD;
@@ -386,6 +390,30 @@ public class SecurityUtil {
 
     }
 
+    /**
+     * Writes a new keystore to a temporary file next to {@code f} and renames it into place only after the
+     * write succeeded, so a failed write never leaves an empty or truncated keystore at {@code f}.
+     */
+    private static void createKeystoreFile(KeyStore ks, File f) throws KeyStoreException, IOException, NoSuchAlgorithmException, CertificateException {
+        final File tmp = new File(f.getAbsoluteFile().getParentFile(), f.getName() + "." + Instant.now().getEpochSecond() + ".tmp");
+        try {
+            RestrictedFileUtils.createRestrictedFile(tmp);
+            try (FileOutputStream fos = new FileOutputStream(tmp)) {
+                ks.store(fos, KeystorePasswordAttempter.getTrustedCertsPassword());
+            }
+            try {
+                Files.move(tmp.toPath(), f.toPath(), StandardCopyOption.ATOMIC_MOVE);
+            } catch (AtomicMoveNotSupportedException e) {
+                Files.move(tmp.toPath(), f.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            }
+            LOG.debug("Created keystore file {}", f);
+        } finally {
+            if (tmp.exists() && !tmp.delete()) {
+                LOG.error("Cannot delete temporary keystore file {}", tmp);
+            }
+        }
+    }
+
     public static void storeKeyStore(KeyStore ks, File f) throws KeyStoreException, IOException, NoSuchAlgorithmException, CertificateException {
         if (f != null && f.isFile() && f.length() == 0) {
             // an empty file (e.g. left behind by a failed first save) holds no keystore and no password to verify,
@@ -396,11 +424,7 @@ public class SecurityUtil {
             }
         }
         if (f != null && !f.exists()) {
-            RestrictedFileUtils.createRestrictedFile(f);
-            LOG.debug("Created keystore file {}", f);
-            try (FileOutputStream fos = new FileOutputStream(f)) {
-                ks.store(fos, KeystorePasswordAttempter.getTrustedCertsPassword());
-            }
+            createKeystoreFile(ks, f);
             return;
         }
         try {
