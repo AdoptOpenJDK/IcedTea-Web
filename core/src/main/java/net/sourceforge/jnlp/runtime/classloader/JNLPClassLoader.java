@@ -1195,7 +1195,7 @@ public class JNLPClassLoader extends URLClassLoader {
                 if (JvmRuntimeSupport.isJava23OrGreater()) {
                     activateJarModernClasspath(jar, localFile);
                 } else {
-                    CachedJarFileCallback.getInstance().addMapping(jar.getLocation(), jar.getLocation());
+                    activateJarLegacyClasspath(jar, localFile);
                 }
             } catch (Exception ex) {
                 LOG.error("Error while activating jars", ex);
