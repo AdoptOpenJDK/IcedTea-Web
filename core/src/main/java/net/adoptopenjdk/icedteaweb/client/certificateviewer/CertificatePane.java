@@ -44,7 +44,6 @@ import net.sourceforge.jnlp.security.CertificateUtils;
 import net.sourceforge.jnlp.security.KeyStores;
 import net.sourceforge.jnlp.security.KeyStores.Level;
 import net.sourceforge.jnlp.security.SecurityUtil;
-import net.sourceforge.jnlp.util.RestrictedFileUtils;
 
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
@@ -301,11 +300,14 @@ public class CertificatePane extends JPanel {
     }
 
     /**
-     * Re-reads the certs file and repopulates the JTable. This is typically
-     * called after a certificate was deleted from the keystore.
+     * Re-reads the certs file and repopulates the tables.
      */
     private void repopulateTables() {
         initializeKeyStore();
+        refreshTables();
+    }
+
+    private void refreshTables() {
         readKeyStore();
         try {
             File src = new File(keyStore.getPath());
@@ -447,10 +449,6 @@ public class CertificatePane extends JPanel {
                        NoSuchAlgorithmException, CertificateException {
             final File keyStoreFile = KeyStores.getKeyStoreLocation(
                                 currentKeyStoreLevel, keyStoreType).getFile();
-            if (!keyStoreFile.isFile()) {
-                RestrictedFileUtils.createRestrictedFile(keyStoreFile);
-            }
-
             SecurityUtil.storeKeyStore(ks, keyStoreFile);
         }
     }
@@ -516,7 +514,8 @@ public class CertificatePane extends JPanel {
                 int selectedRow = table.getSelectedRow();
 
                 if (selectedRow != -1) {
-                    String alias = keyStore.getKs().getCertificateAlias(certs.get(selectedRow));
+                    int modelIndex = table.convertRowIndexToModel(selectedRow);
+                    String alias = keyStore.getKs().getCertificateAlias(certs.get(modelIndex));
                     if (alias != null) {
 
                         int i = JOptionPane.showConfirmDialog(parent,
@@ -526,13 +525,10 @@ public class CertificatePane extends JPanel {
                         if (i == 0) {
                             keyStore.getKs().deleteEntry(alias);
                             File keyStoreFile = KeyStores.getKeyStoreLocation(currentKeyStoreLevel, currentKeyStoreType).getFile();
-                            if (!keyStoreFile.isFile()) {
-                                RestrictedFileUtils.createRestrictedFile(keyStoreFile);
-                            }
                             SecurityUtil.storeKeyStore(keyStore.getKs(), keyStoreFile);
+                            refreshTables();
                         }
                     }
-                    repopulateTables();
                 }
             } catch (Exception ex) {
                 LOG.error(IcedTeaWebConstants.DEFAULT_ERROR_MESSAGE, ex);
