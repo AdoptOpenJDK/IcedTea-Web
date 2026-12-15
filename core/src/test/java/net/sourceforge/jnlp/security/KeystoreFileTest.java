@@ -5,6 +5,7 @@ import net.sourceforge.jnlp.config.DeploymentConfiguration;
 import net.sourceforge.jnlp.runtime.JNLPRuntime;
 import net.sourceforge.jnlp.util.logging.OutputController;
 import net.sourceforge.jnlp.util.logging.StdInOutErrController;
+import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
@@ -32,6 +33,11 @@ public class KeystoreFileTest {
 
     @Rule
     public TemporaryFolder folder = new TemporaryFolder();
+
+    @Before
+    public void forgetPasswordsOfPreviousTests() {
+        KeystorePasswordAttempter.INSTANCE.reset();
+    }
 
     @Test
     public void persistsCertificateRemovalOnlyAfterCorrectPassword() throws Exception {
@@ -309,6 +315,54 @@ public class KeystoreFileTest {
         assertEquals(first, reopened.getCertificate("first"));
         assertEquals(second, reopened.getCertificate("second"));
         assertEquals(added, reopened.getCertificate("added"));
+    }
+
+    @Test
+    public void triesPasswordEnteredForOtherKeystore() throws Exception {
+        char[] password = "shared-password".toCharArray();
+        File first = folder.newFile();
+        File second = folder.newFile();
+        createKeystore(first, password);
+        createKeystore(second, password);
+
+        int[] prompts = {0};
+        runHeadless(() -> {
+            prompts[0]++;
+            return new String(password);
+        }, () -> {
+            SecurityUtil.loadKeyStore(KeyStore.getInstance("JKS"), first);
+            KeyStore loaded = KeyStore.getInstance("JKS");
+            SecurityUtil.loadKeyStore(loaded, second);
+            SecurityUtil.storeKeyStore(loaded, second);
+        });
+
+        assertEquals(1, prompts[0]);
+    }
+
+    private interface KeystoreAction {
+        void run() throws Exception;
+    }
+
+    private interface PromptAnswer {
+        String next();
+    }
+
+    private static void runHeadless(PromptAnswer answer, KeystoreAction action) throws Exception {
+        boolean previousHeadless = JNLPRuntime.isHeadless();
+        JNLPRuntime.setHeadless(true);
+        OutputController.getLogger().setInOutErrController(new StdInOutErrController(
+                new ByteArrayOutputStream(), new ByteArrayOutputStream()) {
+            @Override
+            public synchronized String readLine() {
+                return answer.next();
+            }
+        });
+        try {
+            action.run();
+        } finally {
+            OutputController.getLogger().setInOutErrController(StdInOutErrController.getInstance());
+            JNLPRuntime.setHeadless(previousHeadless);
+        }
     }
 
     @Test

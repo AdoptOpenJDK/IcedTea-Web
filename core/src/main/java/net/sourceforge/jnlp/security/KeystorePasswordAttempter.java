@@ -63,6 +63,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 class KeystorePasswordAttempter {
 
@@ -139,12 +140,23 @@ class KeystorePasswordAttempter {
     private final Map<KeyStore, Set<String>> loadedWithoutPassword = Collections.synchronizedMap(new WeakHashMap<>());
 
     private KeystorePasswordAttempter(SavedPassword... initialPasswords) {
-        passes = new ArrayList<>(initialPasswords.length);
-        passes.addAll(Arrays.asList(initialPasswords));
+        //read on every keystore operation, written only when the user enters a new password
+        passes = new CopyOnWriteArrayList<>(initialPasswords);
+    }
+
+    /**
+     * Forgets all passwords entered by the user. Intended for tests, as the attempter is a shared singleton.
+     */
+    void reset() {
+        passes.clear();
+        passes.add(new SavedPassword(getTrustedCertsPassword()));
+        successfulPerKeystore.clear();
+        loadedWithoutPassword.clear();
     }
 
     Key unlockKeystore(KeystoreOperation operation) throws KeyStoreException, NoSuchAlgorithmException, UnrecoverableKeyException, IOException, CertificateException {
         final String keyStorePath = operation.f != null ? operation.f.getCanonicalPath() : "Unknown";
+        final SavedPassword successfulKey = successfulPerKeystore.get(keyStorePath);
         final boolean checkIntegrity = Boolean.parseBoolean(JNLPRuntime.getConfiguration().getProperty(ConfigurationConstants.KEY_SECURITY_CHECK_KEYSTORE_INTEGRITY_WITH_PASSWORD));
 
         if (!checkIntegrity && operation.isLoad()) {
@@ -159,17 +171,14 @@ class KeystorePasswordAttempter {
         Exception firstEx = null;
         String messages = "";
         final List<SavedPassword> localPasses = new ArrayList<>();
-        if (operation.isLoad() || operation.isStore()) {
-            final SavedPassword successfulKey = successfulPerKeystore.get(keyStorePath);
-            if (successfulKey != null) {
-                //successful must be first. If it is not, then writing to keystore by illegal password, will kill keystore's integrity
-                localPasses.add(successfulKey);
-            }
-            if (successfulKey == null || !Arrays.equals(successfulKey.pass, DEFAULT_PASSWORD)) {
-                localPasses.add(new SavedPassword(getTrustedCertsPassword()));
-            }
-        } else {
-            localPasses.addAll(passes);
+        if (successfulKey != null) {
+            //successful must be first. If it is not, then writing to keystore by illegal password, will kill keystore's integrity
+            localPasses.add(successfulKey);
+        }
+        addIfAbsent(localPasses, new SavedPassword(getTrustedCertsPassword()));
+        //passwords the user entered for other keystores; safe to try, as a store verifies the password before writing
+        for (SavedPassword known : passes) {
+            addIfAbsent(localPasses, known);
         }
         for (int i = 0; i < localPasses.size(); i++) {
             final SavedPassword pass = localPasses.get(i);
@@ -199,7 +208,9 @@ class KeystorePasswordAttempter {
                 if (operation.isStore() && (passwordVerified || !(ex instanceof IOException)
                         || !(ex.getCause() instanceof UnrecoverableKeyException))) {
                     if (passwordVerified) {
-                        LOG.debug("Failed to save keystore {} after password verification", keyStorePath);
+                        LOG.error("Failed to save keystore {} after password verification: {}", keyStorePath, ex.getMessage());
+                    } else {
+                        LOG.error("Cannot verify the password of keystore {} for reasons other than a wrong password; not saving: {}", keyStorePath, ex.getMessage());
                     }
                     throw ex;
                 }
@@ -220,7 +231,7 @@ class KeystorePasswordAttempter {
                             LOG.debug("Password prompt cancelled for keystore {}", keyStorePath);
                             finish(firstEx);
                         } else {
-                            addPnewPassword(s, localPasses);
+                            addNewPassword(s, localPasses);
                         }
                     } else {
                         final String s = JOptionPane.showInputDialog(null, s1 + "\n" + Translator.R("KSnwPassHelp"), Translator.R("KSTitle"), JOptionPane.OK_CANCEL_OPTION);
@@ -228,7 +239,7 @@ class KeystorePasswordAttempter {
                             LOG.debug("Password prompt cancelled for keystore {}", keyStorePath);
                             finish(firstEx);
                         } else {
-                            addPnewPassword(s, localPasses);
+                            addNewPassword(s, localPasses);
                         }
                     }
                     //user already read all messages, now show only last one
@@ -279,9 +290,18 @@ class KeystorePasswordAttempter {
         }
     }
 
-    private void addPnewPassword(String s, List<SavedPassword> localPases) {
+    private static void addIfAbsent(List<SavedPassword> list, SavedPassword candidate) {
+        for (SavedPassword existing : list) {
+            if (Arrays.equals(existing.pass, candidate.pass)) {
+                return;
+            }
+        }
+        list.add(candidate);
+    }
+
+    private void addNewPassword(String s, List<SavedPassword> localPases) {
         SavedPassword users = new SavedPassword(s.toCharArray());
-        passes.add(users);
+        addIfAbsent(passes, users);
         localPases.add(users);
     }
 
