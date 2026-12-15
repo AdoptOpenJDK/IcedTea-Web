@@ -197,7 +197,7 @@ class KeystorePasswordAttempter {
                     if (JNLPRuntime.isHeadless()) {
                         OutputController.getLogger().printOutLn(s1 + "\n" + Translator.R("KSheadlesWarning"));
                         final String s = OutputController.getLogger().readLine();
-                        if (s == null || (operation.isStore() ? s.isEmpty() : s.trim().isEmpty())) {
+                        if (s == null || s.trim().isEmpty()) {
                             LOG.debug("Password prompt cancelled for keystore {}", keyStorePath);
                             finish(firstEx);
                         } else {

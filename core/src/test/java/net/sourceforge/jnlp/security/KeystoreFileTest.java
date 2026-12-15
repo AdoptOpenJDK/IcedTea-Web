@@ -24,6 +24,7 @@ import static net.sourceforge.jnlp.config.ConfigurationConstants.KEY_SECURITY_CH
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 
 public class KeystoreFileTest {
 
@@ -44,7 +45,7 @@ public class KeystoreFileTest {
         store.load(null, null);
         store.setCertificateEntry("remove", removed);
         store.setCertificateEntry("retain", retained);
-        char[] password = "   ".toCharArray();
+        char[] password = "secret".toCharArray();
         try (FileOutputStream output = new FileOutputStream(file)) {
             store.store(output, password);
         }
@@ -90,6 +91,24 @@ public class KeystoreFileTest {
             store.load(input, "changeit".toCharArray());
         }
         assertEquals(0, store.size());
+    }
+
+    @Test
+    public void replacesEmptyKeystoreFileWithDefaultKeystore() throws Exception {
+        File file = new File(folder.getRoot(), "trusted.certs");
+        assertTrue(file.createNewFile());
+        assertEquals(0, file.length());
+
+        KeyStore store = KeyStore.getInstance("JKS");
+        SecurityUtil.loadKeyStore(store, null);
+        SecurityUtil.storeKeyStore(store, file);
+        SecurityUtil.storeKeyStore(store, file);
+
+        KeyStore reopened = KeyStore.getInstance("JKS");
+        try (FileInputStream input = new FileInputStream(file)) {
+            reopened.load(input, "changeit".toCharArray());
+        }
+        assertEquals(0, reopened.size());
     }
 
     @Test

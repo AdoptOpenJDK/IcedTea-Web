@@ -387,6 +387,14 @@ public class SecurityUtil {
     }
 
     public static void storeKeyStore(KeyStore ks, File f) throws KeyStoreException, IOException, NoSuchAlgorithmException, CertificateException {
+        if (f != null && f.isFile() && f.length() == 0) {
+            // an empty file (e.g. left behind by a failed first save) holds no keystore and no password to verify,
+            // so treat it like a missing file and create a fresh keystore in its place
+            LOG.warn("Keystore file {} is empty; replacing it with a new keystore", f);
+            if (!f.delete()) {
+                throw new IOException("Cannot delete empty keystore file " + f);
+            }
+        }
         if (f != null && !f.exists()) {
             RestrictedFileUtils.createRestrictedFile(f);
             LOG.debug("Created keystore file {}", f);
