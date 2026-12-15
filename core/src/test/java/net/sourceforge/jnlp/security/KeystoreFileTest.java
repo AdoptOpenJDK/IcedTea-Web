@@ -109,12 +109,170 @@ public class KeystoreFileTest {
         KeyStore loaded = KeyStore.getInstance("JKS");
         DeploymentConfiguration configuration = JNLPRuntime.getConfiguration();
         String previous = configuration.getProperty(KEY_SECURITY_CHECK_KEYSTORE_INTEGRITY_WITH_PASSWORD);
+        boolean previousIntegrityLocked = configuration.isLocked(KEY_SECURITY_CHECK_KEYSTORE_INTEGRITY_WITH_PASSWORD);
+        configuration.unlock(KEY_SECURITY_CHECK_KEYSTORE_INTEGRITY_WITH_PASSWORD);
         configuration.setProperty(KEY_SECURITY_CHECK_KEYSTORE_INTEGRITY_WITH_PASSWORD, "false");
         try {
             SecurityUtil.loadKeyStore(loaded, file);
         } finally {
             configuration.setProperty(KEY_SECURITY_CHECK_KEYSTORE_INTEGRITY_WITH_PASSWORD, previous);
+            if (previousIntegrityLocked) {
+                configuration.lock(KEY_SECURITY_CHECK_KEYSTORE_INTEGRITY_WITH_PASSWORD);
+            }
         }
         assertEquals(0, loaded.size());
+    }
+
+    @Test
+    public void remembersCustomPasswordForLoadsAndStores() throws Exception {
+        File file = folder.newFile();
+        char[] password = "custom-password".toCharArray();
+        createKeystore(file, password);
+
+        DeploymentConfiguration configuration = JNLPRuntime.getConfiguration();
+        String previousIntegrity = configuration.getProperty(KEY_SECURITY_CHECK_KEYSTORE_INTEGRITY_WITH_PASSWORD);
+        boolean previousIntegrityLocked = configuration.isLocked(KEY_SECURITY_CHECK_KEYSTORE_INTEGRITY_WITH_PASSWORD);
+        boolean previousHeadless = JNLPRuntime.isHeadless();
+        int[] prompts = {0};
+        JNLPRuntime.setHeadless(true);
+        OutputController.getLogger().setInOutErrController(new StdInOutErrController(
+                new ByteArrayOutputStream(), new ByteArrayOutputStream()) {
+            @Override
+            public synchronized String readLine() {
+                prompts[0]++;
+                return new String(password);
+            }
+        });
+        try {
+            configuration.unlock(KEY_SECURITY_CHECK_KEYSTORE_INTEGRITY_WITH_PASSWORD);
+            configuration.setProperty(KEY_SECURITY_CHECK_KEYSTORE_INTEGRITY_WITH_PASSWORD, "true");
+            KeyStore loaded = KeyStore.getInstance("JKS");
+            SecurityUtil.loadKeyStore(loaded, file);
+            SecurityUtil.loadKeyStore(KeyStore.getInstance("JKS"), file);
+            SecurityUtil.storeKeyStore(loaded, file);
+            SecurityUtil.storeKeyStore(loaded, file);
+        } finally {
+            configuration.setProperty(KEY_SECURITY_CHECK_KEYSTORE_INTEGRITY_WITH_PASSWORD, previousIntegrity);
+            if (previousIntegrityLocked) {
+                configuration.lock(KEY_SECURITY_CHECK_KEYSTORE_INTEGRITY_WITH_PASSWORD);
+            }
+            OutputController.getLogger().setInOutErrController(StdInOutErrController.getInstance());
+            JNLPRuntime.setHeadless(previousHeadless);
+        }
+
+        assertEquals(1, prompts[0]);
+        KeyStore reopened = KeyStore.getInstance("JKS");
+        try (FileInputStream input = new FileInputStream(file)) {
+            reopened.load(input, password);
+        }
+    }
+
+    @Test
+    public void remembersCustomPasswordForStoresWhenIntegrityCheckIsDisabled() throws Exception {
+        File file = folder.newFile();
+        char[] password = "custom-password".toCharArray();
+        createKeystore(file, password);
+
+        DeploymentConfiguration configuration = JNLPRuntime.getConfiguration();
+        String previousIntegrity = configuration.getProperty(KEY_SECURITY_CHECK_KEYSTORE_INTEGRITY_WITH_PASSWORD);
+        boolean previousIntegrityLocked = configuration.isLocked(KEY_SECURITY_CHECK_KEYSTORE_INTEGRITY_WITH_PASSWORD);
+        boolean previousHeadless = JNLPRuntime.isHeadless();
+        int[] prompts = {0};
+        JNLPRuntime.setHeadless(true);
+        OutputController.getLogger().setInOutErrController(new StdInOutErrController(
+                new ByteArrayOutputStream(), new ByteArrayOutputStream()) {
+            @Override
+            public synchronized String readLine() {
+                prompts[0]++;
+                return new String(password);
+            }
+        });
+        try {
+            configuration.unlock(KEY_SECURITY_CHECK_KEYSTORE_INTEGRITY_WITH_PASSWORD);
+            configuration.setProperty(KEY_SECURITY_CHECK_KEYSTORE_INTEGRITY_WITH_PASSWORD, "false");
+            assertEquals("false", configuration.getProperty(KEY_SECURITY_CHECK_KEYSTORE_INTEGRITY_WITH_PASSWORD));
+            KeyStore loaded = KeyStore.getInstance("JKS");
+            SecurityUtil.loadKeyStore(loaded, file);
+            SecurityUtil.loadKeyStore(KeyStore.getInstance("JKS"), file);
+            assertEquals(0, prompts[0]);
+            SecurityUtil.storeKeyStore(loaded, file);
+            SecurityUtil.storeKeyStore(loaded, file);
+        } finally {
+            configuration.setProperty(KEY_SECURITY_CHECK_KEYSTORE_INTEGRITY_WITH_PASSWORD, previousIntegrity);
+            if (previousIntegrityLocked) {
+                configuration.lock(KEY_SECURITY_CHECK_KEYSTORE_INTEGRITY_WITH_PASSWORD);
+            }
+            OutputController.getLogger().setInOutErrController(StdInOutErrController.getInstance());
+            JNLPRuntime.setHeadless(previousHeadless);
+        }
+
+        assertEquals(1, prompts[0]);
+        KeyStore reopened = KeyStore.getInstance("JKS");
+        try (FileInputStream input = new FileInputStream(file)) {
+            reopened.load(input, password);
+        }
+    }
+
+    @Test
+    public void asksAgainWhenRememberedPasswordDoesNotMatchCurrentKeystore() throws Exception {
+        File file = folder.newFile();
+        char[] originalPassword = "original-password".toCharArray();
+        char[] currentPassword = "current-password".toCharArray();
+        createKeystore(file, originalPassword);
+
+        DeploymentConfiguration configuration = JNLPRuntime.getConfiguration();
+        String previousIntegrity = configuration.getProperty(KEY_SECURITY_CHECK_KEYSTORE_INTEGRITY_WITH_PASSWORD);
+        boolean previousIntegrityLocked = configuration.isLocked(KEY_SECURITY_CHECK_KEYSTORE_INTEGRITY_WITH_PASSWORD);
+        boolean previousHeadless = JNLPRuntime.isHeadless();
+        int[] prompts = {0};
+        String[] answers = {new String(originalPassword), "wrong-password", new String(currentPassword)};
+        byte[][] originalBytes = {Files.readAllBytes(file.toPath())};
+        JNLPRuntime.setHeadless(true);
+        OutputController.getLogger().setInOutErrController(new StdInOutErrController(
+                new ByteArrayOutputStream(), new ByteArrayOutputStream()) {
+            @Override
+            public synchronized String readLine() throws IOException {
+                prompts[0]++;
+                if (prompts[0] > 1) {
+                    assertArrayEquals(originalBytes[0], Files.readAllBytes(file.toPath()));
+                }
+                return answers[prompts[0] - 1];
+            }
+        });
+        try {
+            configuration.unlock(KEY_SECURITY_CHECK_KEYSTORE_INTEGRITY_WITH_PASSWORD);
+            configuration.setProperty(KEY_SECURITY_CHECK_KEYSTORE_INTEGRITY_WITH_PASSWORD, "true");
+            KeyStore loaded = KeyStore.getInstance("JKS");
+            SecurityUtil.loadKeyStore(loaded, file);
+            KeyStore replacement = KeyStore.getInstance("JKS");
+            replacement.load(null, null);
+            try (FileOutputStream output = new FileOutputStream(file)) {
+                replacement.store(output, currentPassword);
+            }
+            originalBytes[0] = Files.readAllBytes(file.toPath());
+
+            SecurityUtil.storeKeyStore(loaded, file);
+        } finally {
+            configuration.setProperty(KEY_SECURITY_CHECK_KEYSTORE_INTEGRITY_WITH_PASSWORD, previousIntegrity);
+            if (previousIntegrityLocked) {
+                configuration.lock(KEY_SECURITY_CHECK_KEYSTORE_INTEGRITY_WITH_PASSWORD);
+            }
+            OutputController.getLogger().setInOutErrController(StdInOutErrController.getInstance());
+            JNLPRuntime.setHeadless(previousHeadless);
+        }
+
+        assertEquals(3, prompts[0]);
+        KeyStore reopened = KeyStore.getInstance("JKS");
+        try (FileInputStream input = new FileInputStream(file)) {
+            reopened.load(input, currentPassword);
+        }
+    }
+
+    private static void createKeystore(File file, char[] password) throws Exception {
+        KeyStore store = KeyStore.getInstance("JKS");
+        store.load(null, null);
+        try (FileOutputStream output = new FileOutputStream(file)) {
+            store.store(output, password);
+        }
     }
 }

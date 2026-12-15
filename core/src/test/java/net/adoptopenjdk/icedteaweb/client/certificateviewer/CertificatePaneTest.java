@@ -59,10 +59,12 @@ public class CertificatePaneTest {
         DeploymentConfiguration config = JNLPRuntime.getConfiguration();
         String oldPath = config.getProperty(KEY_USER_TRUSTED_CA_CERTS);
         String oldIntegrity = config.getProperty(KEY_SECURITY_CHECK_KEYSTORE_INTEGRITY_WITH_PASSWORD);
+        boolean oldIntegrityLocked = config.isLocked(KEY_SECURITY_CHECK_KEYSTORE_INTEGRITY_WITH_PASSWORD);
         boolean oldHeadless = JNLPRuntime.isHeadless();
         int[] prompts = {0};
         try {
             config.setProperty(KEY_USER_TRUSTED_CA_CERTS, file.getAbsolutePath());
+            config.unlock(KEY_SECURITY_CHECK_KEYSTORE_INTEGRITY_WITH_PASSWORD);
             config.setProperty(KEY_SECURITY_CHECK_KEYSTORE_INTEGRITY_WITH_PASSWORD, "false");
             JNLPRuntime.setHeadless(false);
             SwingUtilities.invokeAndWait(() -> {
@@ -103,6 +105,9 @@ public class CertificatePaneTest {
         } finally {
             config.setProperty(KEY_USER_TRUSTED_CA_CERTS, oldPath);
             config.setProperty(KEY_SECURITY_CHECK_KEYSTORE_INTEGRITY_WITH_PASSWORD, oldIntegrity);
+            if (oldIntegrityLocked) {
+                config.lock(KEY_SECURITY_CHECK_KEYSTORE_INTEGRITY_WITH_PASSWORD);
+            }
             JNLPRuntime.setHeadless(oldHeadless);
         }
         assertEquals(2, prompts[0]);

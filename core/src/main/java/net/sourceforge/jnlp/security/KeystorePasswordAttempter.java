@@ -56,6 +56,8 @@ import java.security.cert.CertificateException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 class KeystorePasswordAttempter {
 
@@ -122,6 +124,7 @@ class KeystorePasswordAttempter {
 
     static final KeystorePasswordAttempter INSTANCE = new KeystorePasswordAttempter(new SavedPassword(getTrustedCertsPassword()));
     private final List<SavedPassword> passes;
+    private final Map<String, SavedPassword> successfulPerKeystore = new ConcurrentHashMap<>();
 
     private KeystorePasswordAttempter(SavedPassword... initialPasswords) {
         passes = new ArrayList<>(initialPasswords.length);
@@ -143,7 +146,13 @@ class KeystorePasswordAttempter {
         String messages = "";
         final List<SavedPassword> localPasses = new ArrayList<>();
         if (operation.isLoad() || operation.isStore()) {
-            localPasses.add(new SavedPassword(getTrustedCertsPassword()));
+            final SavedPassword successful = successfulPerKeystore.get(keyStorePath);
+            if (successful != null) {
+                localPasses.add(successful);
+            }
+            if (successful == null || !Arrays.equals(successful.pass, DEFAULT_PASSWORD)) {
+                localPasses.add(new SavedPassword(getTrustedCertsPassword()));
+            }
         } else {
             localPasses.addAll(passes);
         }
@@ -159,6 +168,9 @@ class KeystorePasswordAttempter {
                     }
                 }
                 final Key result = operation.operateKeystore(pass.pass);
+                if (operation.f != null) {
+                    successfulPerKeystore.put(keyStorePath, pass);
+                }
                 if (operation.isStore()) {
                     LOG.debug("Saved keystore {}", keyStorePath);
                 }
