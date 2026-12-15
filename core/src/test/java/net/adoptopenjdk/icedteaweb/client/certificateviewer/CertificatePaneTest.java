@@ -2,7 +2,9 @@ package net.adoptopenjdk.icedteaweb.client.certificateviewer;
 
 import net.sourceforge.jnlp.config.DeploymentConfiguration;
 import net.sourceforge.jnlp.runtime.JNLPRuntime;
+import net.sourceforge.jnlp.security.KeystorePasswordAttempterTestSupport;
 import net.sourceforge.jnlp.security.SecurityUtil;
+import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
@@ -35,6 +37,12 @@ import static org.junit.Assume.assumeFalse;
 public class CertificatePaneTest {
     @Rule
     public TemporaryFolder folder = new TemporaryFolder();
+
+    @Before
+    public void forgetPasswordsOfPreviousTests() {
+        //passwords entered in other tests would be tried before prompting, so the expected prompts would not appear
+        KeystorePasswordAttempterTestSupport.forgetPasswords();
+    }
 
     @Test(timeout = 20000)
     public void removeButtonPersistsDeletion() throws Exception {
