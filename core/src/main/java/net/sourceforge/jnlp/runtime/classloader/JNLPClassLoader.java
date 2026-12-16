@@ -361,13 +361,28 @@ public class JNLPClassLoader extends URLClassLoader {
     }
 
     private static boolean isCertUnderestimated() {
-        // On Java 24+ security is always disabled (no SecurityManager, JEP 486). Certificate issues must then
-        // only be ignored if the user explicitly disabled security, as on older Java versions.
-        final boolean securityDisabled = JvmRuntimeSupport.isSecurityManagerSupported()
-                ? !JNLPRuntime.isSecurityEnabled()
-                : JNLPRuntime.isSecurityDisabledByUser();
-        return Boolean.parseBoolean(JNLPRuntime.getConfiguration().getProperty(ConfigurationConstants.KEY_SECURITY_ITW_IGNORECERTISSUES))
-                && securityDisabled;
+        return isCertUnderestimated(
+                Boolean.parseBoolean(JNLPRuntime.getConfiguration().getProperty(ConfigurationConstants.KEY_SECURITY_ITW_IGNORECERTISSUES)),
+                JvmRuntimeSupport.isSecurityManagerSupported(),
+                JNLPRuntime.isSecurityEnabled(),
+                JNLPRuntime.isSecurityDisabledByUser());
+    }
+
+    /**
+     * Certificate issues are only ignored if {@link ConfigurationConstants#KEY_SECURITY_ITW_IGNORECERTISSUES} is true
+     * and security is disabled. On Java 24+ security is always disabled (no SecurityManager, JEP 486), hence there
+     * only an explicit user choice (-nosecurity or deployment.nosecurity) counts, as on older Java versions.
+     *
+     * @param ignoreCertIssues       value of {@link ConfigurationConstants#KEY_SECURITY_ITW_IGNORECERTISSUES}
+     * @param smSupported            whether a SecurityManager can be installed (false on Java 24+)
+     * @param securityEnabled        {@link JNLPRuntime#isSecurityEnabled()}
+     * @param securityDisabledByUser {@link JNLPRuntime#isSecurityDisabledByUser()}
+     * @return true if certificate issues are to be ignored
+     */
+    static boolean isCertUnderestimated(final boolean ignoreCertIssues, final boolean smSupported,
+                                        final boolean securityEnabled, final boolean securityDisabledByUser) {
+        final boolean securityDisabled = smSupported ? !securityEnabled : securityDisabledByUser;
+        return ignoreCertIssues && securityDisabled;
     }
 
     static void consultCertificateSecurityException(LaunchException ex) throws LaunchException {
