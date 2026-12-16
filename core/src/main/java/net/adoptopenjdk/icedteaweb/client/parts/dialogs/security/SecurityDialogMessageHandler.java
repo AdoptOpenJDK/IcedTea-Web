@@ -43,7 +43,11 @@ import net.adoptopenjdk.icedteaweb.i18n.Translator;
 import net.adoptopenjdk.icedteaweb.logging.Logger;
 import net.adoptopenjdk.icedteaweb.logging.LoggerFactory;
 import net.sourceforge.jnlp.config.ConfigurationConstants;
+import net.adoptopenjdk.icedteaweb.ui.swing.dialogresults.DialogResult;
+import net.adoptopenjdk.icedteaweb.ui.swing.dialogresults.Primitive;
+import net.adoptopenjdk.icedteaweb.ui.swing.dialogresults.YesNoSandbox;
 import net.sourceforge.jnlp.runtime.JNLPRuntime;
+import net.sourceforge.jnlp.runtime.JvmRuntimeSupport;
 import net.sourceforge.jnlp.util.logging.OutputController;
 import sun.awt.AppContext;
 
@@ -121,6 +125,11 @@ public class SecurityDialogMessageHandler implements Runnable {
         if (found!=null){
             action = RememberDialog.getInstance().getRememberedState(found);
         }
+        if (action != null && action.isRemember() && isUnavailableSandboxAnswer(found.readValue(action.getSavedValue()))) {
+            LOG.info("Ignoring remembered decision '{}' because there is no sandbox without SecurityManager (Java 24+, JEP 486). Asking again.",
+                    action.getSavedValue());
+            action = null;
+        }
         if (action != null && action.isRemember()) {
             message.userResponse = found.readValue(action.getSavedValue());
             UnsignedAppletTrustConfirmation.updateAppletAction(found.getFile(), action, null, (Class<RememberableDialog>) found.getClass());
@@ -137,6 +146,12 @@ public class SecurityDialogMessageHandler implements Runnable {
             }
         }
 
+    }
+
+    private static boolean isUnavailableSandboxAnswer(final DialogResult result) {
+        return !JvmRuntimeSupport.isSecurityManagerSupported()
+                && result instanceof YesNoSandbox
+                && ((YesNoSandbox) result).compareValue(Primitive.SANDBOX);
     }
 
     private boolean processAutomatedAnswers(final SecurityDialogMessage message, final SecurityDialog dialog) {

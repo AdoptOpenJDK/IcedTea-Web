@@ -38,6 +38,7 @@ import net.adoptopenjdk.icedteaweb.client.parts.dialogs.security.SecurityDialogP
 import net.adoptopenjdk.icedteaweb.client.parts.dialogs.security.TemporaryPermissionsButton;
 import net.adoptopenjdk.icedteaweb.client.parts.dialogs.security.remember.ExecuteAppletAction;
 import net.sourceforge.jnlp.JNLPFile;
+import net.sourceforge.jnlp.runtime.JvmRuntimeSupport;
 import net.sourceforge.jnlp.runtime.classloader.SecurityDelegate;
 import net.sourceforge.jnlp.security.SecurityUtil;
 import net.adoptopenjdk.icedteaweb.client.parts.dialogs.security.appletextendedsecurity.UnsignedAppletActionEntry;
@@ -73,8 +74,12 @@ public class PartiallySignedAppTrustWarningPanel extends AppTrustWarningPanel {
                  YesNoSandbox.sandbox()));
         advancedOptionsButton = new TemporaryPermissionsButton(file, securityDelegate, sandboxButton);
 
-        buttons.add(1, sandboxButton);
-        buttons.add(2, advancedOptionsButton);
+        // On Java 24+ there is no SecurityManager (JEP 486), so the application cannot be run in a sandbox
+        // and temporary permissions cannot be enforced either.
+        if (JvmRuntimeSupport.isSecurityManagerSupported()) {
+            buttons.add(1, sandboxButton);
+            buttons.add(2, advancedOptionsButton);
+        }
 
         addComponents();
         securityDialog.getViwableDialog().setMinimumSize(new Dimension(600, 400));
@@ -165,7 +170,8 @@ public class PartiallySignedAppTrustWarningPanel extends AppTrustWarningPanel {
 
     @Override
     public DialogResult getDefaultNegativeAnswer() {
-        return YesNoSandbox.sandbox();
+        // without SecurityManager (Java 24+) there is no sandbox, hence the negative answer is to not run the application
+        return JvmRuntimeSupport.isSecurityManagerSupported() ? YesNoSandbox.sandbox() : YesNoSandbox.no();
     }
 
     @Override

@@ -155,6 +155,9 @@ public class JNLPRuntime {
     /** whether the runtime uses security */
     private static boolean securityEnabled = true;
 
+    /** whether security was disabled explicitly by the user (-nosecurity or deployment.nosecurity) */
+    private static boolean securityDisabledByUser = false;
+
     /** whether debug mode is on */
     private static boolean debug = false;
 
@@ -276,7 +279,8 @@ public class JNLPRuntime {
             // and no Policy can be installed or enforced. Skip creating the JNLP Policy and
             // SecurityManager entirely; downstream callers null-check 'policy' and 'security'.
             LOG.warn("SecurityManager is permanently disabled on Java 24+ (JEP 486). "
-                    + "JNLP sandbox enforcement is DISABLED; running all applications as if -nosecurity was passed.");
+                    + "JNLP sandbox enforcement is DISABLED; running all applications as if -nosecurity was passed. {} = {}",
+                    ConfigurationConstants.KEY_NOSANDBOX, getConfiguration().getProperty(ConfigurationConstants.KEY_NOSANDBOX));
             policy = null;
             security = null;
         }
@@ -287,7 +291,8 @@ public class JNLPRuntime {
         final boolean cmdlineNosecurity = !isSecurityEnabled();
         // Set SecurityEnable to FALSE if either -nosecurity on cmdline or deployment property nosecurity is true,
         // or if the JVM does not support installing a SecurityManager (Java 24+).
-        setSecurityEnabled(smSupported && !(deploymentNosecurity || cmdlineNosecurity));
+        securityDisabledByUser = deploymentNosecurity || cmdlineNosecurity;
+        setSecurityEnabled(smSupported && !securityDisabledByUser);
         LOG.debug("SecurityEnabled = {} cmdLine nosecurity = {} deployment nosecurity = {} smSupported = {}",
                 isSecurityEnabled(), cmdlineNosecurity, deploymentNosecurity, smSupported);
         if (isSecurityEnabled() && forkingStrategy.mayRunManagedApplication()) {
@@ -582,6 +587,18 @@ public class JNLPRuntime {
      */
     public static boolean isSecurityEnabled() {
         return securityEnabled;
+    }
+
+    /**
+     * Returns whether security was disabled explicitly by the user, i.e. by the -nosecurity command line
+     * argument or the {@link ConfigurationConstants#KEY_NOSECURITY} deployment property.
+     * In contrast to {@link #isSecurityEnabled()} this does not consider that security is always disabled
+     * on Java 24+ because there is no SecurityManager anymore (JEP 486).
+     *
+     * @return true if the user explicitly disabled security
+     */
+    public static boolean isSecurityDisabledByUser() {
+        return securityDisabledByUser;
     }
 
     /**

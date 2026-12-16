@@ -116,6 +116,17 @@ public interface ConfigurationConstants {
     String KEY_NOSECURITY ="deployment.nosecurity";  // same as -nosecurity cmd line arg
 
     /**
+     * Boolean, default false. Only evaluated when the application is run with Java 24 or newer.
+     * <p>
+     * Since Java 24 the SecurityManager is permanently disabled (JEP 486), hence a JNLP application
+     * can no longer be run in a sandbox. Setting this property to true explicitly accepts that
+     * applications which do not request all-permissions are run without a sandbox, i.e. with the
+     * full permissions of the user. It is ignored when running with Java versions older than 24.
+     * Neither {@link #KEY_NOSECURITY} nor the -nosecurity command line argument imply this property.
+     */
+    String KEY_NOSANDBOX = "deployment.nosandbox";
+
+    /**
      * Boolean. Only show security prompts to user if true
      */
     String KEY_SECURITY_PROMPT_USER = "deployment.security.askgrantdialog.show";

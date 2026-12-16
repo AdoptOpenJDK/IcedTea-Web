@@ -41,6 +41,7 @@ import net.adoptopenjdk.icedteaweb.logging.LoggerFactory;
 import net.adoptopenjdk.icedteaweb.ui.swing.dialogresults.DialogResult;
 import net.adoptopenjdk.icedteaweb.ui.swing.dialogresults.YesNoSandbox;
 import net.sourceforge.jnlp.JNLPFile;
+import net.sourceforge.jnlp.runtime.JvmRuntimeSupport;
 import net.sourceforge.jnlp.runtime.classloader.SecurityDelegate;
 import net.sourceforge.jnlp.security.AccessType;
 import net.sourceforge.jnlp.security.CertVerifier;
@@ -266,7 +267,9 @@ public class CertWarningPane extends SecurityDialogPanel {
         // as we are asking the user if they trust some certificate that is not being used to sign an app
         // (eg "do you trust this certificate presented for the HTTPS connection to the applet's host site")
         // Since this dialog isn't talking about an applet/application, there is nothing to run sandboxed.
-        if (!isHttpsCertTrustDialog) {
+        // On Java 24+ there is no SecurityManager (JEP 486), so the application cannot be run in a sandbox
+        // and temporary permissions cannot be enforced either.
+        if (!isHttpsCertTrustDialog && JvmRuntimeSupport.isSecurityManagerSupported()) {
             buttonPanel.add(sandbox);
             buttonPanel.add(advancedOptions);
         }
@@ -346,7 +349,8 @@ public class CertWarningPane extends SecurityDialogPanel {
 
     @Override
     public DialogResult getDefaultNegativeAnswer() {
-        return YesNoSandbox.sandbox();
+        // without SecurityManager (Java 24+) there is no sandbox, hence the negative answer is to not run the application
+        return JvmRuntimeSupport.isSecurityManagerSupported() ? YesNoSandbox.sandbox() : YesNoSandbox.no();
     }
 
     @Override

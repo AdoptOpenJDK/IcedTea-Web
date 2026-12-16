@@ -8,7 +8,9 @@ import net.adoptopenjdk.icedteaweb.jnlp.element.security.SecurityDesc;
 import net.adoptopenjdk.icedteaweb.logging.Logger;
 import net.adoptopenjdk.icedteaweb.logging.LoggerFactory;
 import net.sourceforge.jnlp.LaunchException;
+import net.sourceforge.jnlp.config.ConfigurationConstants;
 import net.sourceforge.jnlp.runtime.JNLPRuntime;
+import net.sourceforge.jnlp.runtime.JvmRuntimeSupport;
 import net.sourceforge.jnlp.security.PluginAppVerifier;
 import net.sourceforge.jnlp.tools.JarCertVerifier;
 
@@ -16,6 +18,7 @@ import java.net.URL;
 import java.security.Permission;
 import java.util.Collection;
 
+import static net.adoptopenjdk.icedteaweb.i18n.Translator.R;
 import static net.sourceforge.jnlp.LaunchException.FATAL;
 
 /**
@@ -132,6 +135,19 @@ public class SecurityDelegateImpl implements SecurityDelegate {
 
     @Override
     public void setRunInSandbox() throws LaunchException {
+        final boolean securityManagerSupported = JvmRuntimeSupport.isSecurityManagerSupported();
+        if (!securityManagerSupported) {
+            // Java 24+ (JEP 486): there is no SecurityManager, hence the application cannot be confined to a sandbox.
+            // Running it "sandboxed" would actually give it full access, so only continue if the user explicitly accepted this.
+            final String noSandbox = JNLPRuntime.getConfiguration().getProperty(ConfigurationConstants.KEY_NOSANDBOX);
+            if (!isRunInSandboxPermitted(securityManagerSupported, noSandbox)) {
+                throw new LaunchException(classLoader.getJNLPFile(), null, FATAL, "Launch Error",
+                        R("LSandboxNotAvailable"), R("LSandboxNotAvailableInfo", ConfigurationConstants.KEY_NOSANDBOX));
+            }
+            LOG.warn("The application should run in a sandbox, but there is no SecurityManager on Java 24+ (JEP 486). " +
+                    "It runs without sandbox because {} is true.", ConfigurationConstants.KEY_NOSANDBOX);
+        }
+
         if (runInSandbox && classLoader.getSecurity() != null
                 && !classLoader.jarLocationSecurityMap.isEmpty()) {
             throw new LaunchException(classLoader.getJNLPFile(), null, FATAL, "Initialization Error", "Run in Sandbox call performed too late.", "The classloader was notified to run the applet sandboxed, but security settings were already initialized.");
@@ -141,6 +157,15 @@ public class SecurityDelegateImpl implements SecurityDelegate {
         // ensure that we have the most up-to-date custom policy loaded since the user may have just launched PolicyEditor
         // to create a custom policy for the applet they are about to run
         this.runInSandbox = true;
+    }
+
+    /**
+     * @param securityManagerSupported whether a SecurityManager can be installed (false on Java 24+, JEP 486)
+     * @param noSandbox value of the {@link ConfigurationConstants#KEY_NOSANDBOX} deployment property (may be null)
+     * @return true if a request to run the application in a sandbox may be honoured
+     */
+    static boolean isRunInSandboxPermitted(final boolean securityManagerSupported, final String noSandbox) {
+        return securityManagerSupported || Boolean.parseBoolean(noSandbox);
     }
 
     @Override

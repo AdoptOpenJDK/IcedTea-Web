@@ -361,8 +361,13 @@ public class JNLPClassLoader extends URLClassLoader {
     }
 
     private static boolean isCertUnderestimated() {
+        // On Java 24+ security is always disabled (no SecurityManager, JEP 486). Certificate issues must then
+        // only be ignored if the user explicitly disabled security, as on older Java versions.
+        final boolean securityDisabled = JvmRuntimeSupport.isSecurityManagerSupported()
+                ? !JNLPRuntime.isSecurityEnabled()
+                : JNLPRuntime.isSecurityDisabledByUser();
         return Boolean.parseBoolean(JNLPRuntime.getConfiguration().getProperty(ConfigurationConstants.KEY_SECURITY_ITW_IGNORECERTISSUES))
-                && !JNLPRuntime.isSecurityEnabled();
+                && securityDisabled;
     }
 
     static void consultCertificateSecurityException(LaunchException ex) throws LaunchException {
