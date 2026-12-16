@@ -297,7 +297,7 @@ public class JNLPRuntime {
                 isSecurityEnabled(), cmdlineNosecurity, deploymentNosecurity, smSupported);
         if (isSecurityEnabled() && forkingStrategy.mayRunManagedApplication()) {
             Policy.setPolicy(policy); // do first b/c our SM blocks setPolicy
-            System.setSecurityManager(security);
+            installSecurityManager(() -> System.setSecurityManager(security));
         }
 
         securityDialogMessageHandler = startSecurityThreads();
@@ -587,6 +587,30 @@ public class JNLPRuntime {
      */
     public static boolean isSecurityEnabled() {
         return securityEnabled;
+    }
+
+    /**
+     * Installs the SecurityManager using the given installer (normally {@code System.setSecurityManager}).
+     * <p>
+     * On Java 18 - 23 (JEP 411) installing a SecurityManager throws {@link UnsupportedOperationException}
+     * unless the JVM was started with {@code -Djava.security.manager=allow}. In that case this method fails
+     * with a clear error instead of silently running the application without a SecurityManager, which would
+     * remove the sandbox without anybody choosing it.
+     *
+     * @param installer installs the SecurityManager
+     * @throws IllegalStateException if the SecurityManager cannot be installed
+     */
+    static void installSecurityManager(final Runnable installer) {
+        try {
+            installer.run();
+        } catch (final UnsupportedOperationException e) {
+            final String message = "The SecurityManager could not be installed on Java " + JavaSystemProperties.getJavaVersion()
+                    + ". With Java 18 - 23 the JVM must be started with -Djava.security.manager=allow"
+                    + " (java.security.manager=" + System.getProperty("java.security.manager") + ")."
+                    + " IcedTea-Web does not run applications without SecurityManager on this Java version.";
+            LOG.error(message, e);
+            throw new IllegalStateException(message, e);
+        }
     }
 
     /**
