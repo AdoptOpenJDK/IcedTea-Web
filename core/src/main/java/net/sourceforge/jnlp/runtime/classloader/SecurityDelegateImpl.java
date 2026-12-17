@@ -151,11 +151,14 @@ public class SecurityDelegateImpl implements SecurityDelegate {
 
     /**
      * @param securityManagerSupported whether a SecurityManager can be installed (false on Java 24+, JEP 486)
-     * @param noSandbox value of the {@link ConfigurationConstants#KEY_NOSANDBOX} deployment property (may be null)
-     * @return true if a request to run the application in a sandbox may be honoured
+     * @param noSandbox                value of the {@link ConfigurationConstants#KEY_NOSANDBOX} deployment property (may be null)
+     * @param securityDisabledByUser   whether the user disabled security explicitly (-nosecurity or
+     *                                 {@link ConfigurationConstants#KEY_NOSECURITY}), see {@link JNLPRuntime#isSecurityDisabledByUser()}
+     * @return true if code which would need a sandbox may run
      */
-    static boolean isRunInSandboxPermitted(final boolean securityManagerSupported, final String noSandbox) {
-        return securityManagerSupported || Boolean.parseBoolean(noSandbox);
+    static boolean isRunInSandboxPermitted(final boolean securityManagerSupported, final String noSandbox,
+                                           final boolean securityDisabledByUser) {
+        return securityManagerSupported || securityDisabledByUser || Boolean.parseBoolean(noSandbox);
     }
 
     /**
@@ -164,12 +167,14 @@ public class SecurityDelegateImpl implements SecurityDelegate {
      * Since Java 24 there is no SecurityManager (JEP 486). Code that would be confined to a sandbox
      * (unsigned code, code of applications not requesting all-permissions, or a sandbox chosen by the user)
      * would therefore run with the full permissions of the user. This is only allowed if the user explicitly
-     * accepted it by setting {@link ConfigurationConstants#KEY_NOSANDBOX} to true.
+     * accepted it, either by setting {@link ConfigurationConstants#KEY_NOSANDBOX} to true or by disabling security
+     * (-nosecurity or {@link ConfigurationConstants#KEY_NOSECURITY}). The latter is consistent with older Java
+     * versions, where disabling security means that no SecurityManager is installed and no sandbox is enforced.
      * Does nothing if a SecurityManager is supported (Java &lt; 24).
      *
      * @param file   the JNLP file of the application, used for the error message
      * @param reason why a sandbox would be needed, used for logging
-     * @throws LaunchException if no sandbox is available and {@link ConfigurationConstants#KEY_NOSANDBOX} is not true
+     * @throws LaunchException if no sandbox is available and the user did not accept running without it
      */
     static void checkSandboxAvailable(final JNLPFile file, final String reason) throws LaunchException {
         final boolean securityManagerSupported = JvmRuntimeSupport.isSecurityManagerSupported();
@@ -177,14 +182,16 @@ public class SecurityDelegateImpl implements SecurityDelegate {
             return;
         }
         final String noSandbox = JNLPRuntime.getConfiguration().getProperty(ConfigurationConstants.KEY_NOSANDBOX);
-        if (!isRunInSandboxPermitted(securityManagerSupported, noSandbox)) {
-            LOG.error("{}, but there is no SecurityManager on Java 24+ (JEP 486) and {} is not true. Not running it.",
-                    reason, ConfigurationConstants.KEY_NOSANDBOX);
+        final boolean securityDisabledByUser = JNLPRuntime.isSecurityDisabledByUser();
+        if (!isRunInSandboxPermitted(securityManagerSupported, noSandbox, securityDisabledByUser)) {
+            LOG.error("{}, but there is no SecurityManager on Java 24+ (JEP 486), {} is not true and security was not disabled"
+                    + " (-nosecurity / {}). Not running it.", reason, ConfigurationConstants.KEY_NOSANDBOX, ConfigurationConstants.KEY_NOSECURITY);
             throw new LaunchException(file, null, FATAL, "Launch Error",
                     R("LSandboxNotAvailable"), R("LSandboxNotAvailableInfo", ConfigurationConstants.KEY_NOSANDBOX));
         }
-        LOG.warn("{}, but there is no SecurityManager on Java 24+ (JEP 486). It runs without sandbox because {} is true.",
-                reason, ConfigurationConstants.KEY_NOSANDBOX);
+        LOG.warn("{}, but there is no SecurityManager on Java 24+ (JEP 486). It runs without sandbox because {}.", reason,
+                securityDisabledByUser ? "security was disabled (-nosecurity / " + ConfigurationConstants.KEY_NOSECURITY + ")"
+                        : ConfigurationConstants.KEY_NOSANDBOX + " is true");
     }
 
     /**

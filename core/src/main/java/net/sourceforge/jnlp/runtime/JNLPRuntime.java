@@ -278,8 +278,9 @@ public class JNLPRuntime {
             // JEP 486: System.setSecurityManager throws UnsupportedOperationException on Java 24+
             // and no Policy can be installed or enforced. Skip creating the JNLP Policy and
             // SecurityManager entirely; downstream callers null-check 'policy' and 'security'.
-            LOG.warn("SecurityManager is permanently disabled on Java 24+ (JEP 486). "
-                    + "JNLP sandbox enforcement is DISABLED; running all applications as if -nosecurity was passed. {} = {}",
+            LOG.warn("SecurityManager is permanently disabled on Java 24+ (JEP 486), applications cannot be run in a sandbox. "
+                    + "Applications which would need a sandbox only run if security is disabled (-nosecurity / {}) or {} is true; {} = {}",
+                    ConfigurationConstants.KEY_NOSECURITY, ConfigurationConstants.KEY_NOSANDBOX,
                     ConfigurationConstants.KEY_NOSANDBOX, getConfiguration().getProperty(ConfigurationConstants.KEY_NOSANDBOX));
             policy = null;
             security = null;
