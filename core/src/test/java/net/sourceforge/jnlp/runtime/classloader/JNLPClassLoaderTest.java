@@ -49,9 +49,7 @@ import net.sourceforge.jnlp.JNLPFile;
 import net.sourceforge.jnlp.JNLPFileFactory;
 import net.sourceforge.jnlp.config.ConfigurationConstants;
 import net.sourceforge.jnlp.config.PathsAndFiles;
-import net.sourceforge.jnlp.runtime.CachedJarFileCallback;
 import net.sourceforge.jnlp.runtime.JNLPRuntime;
-import net.sourceforge.jnlp.runtime.JvmRuntimeSupport;
 import net.sourceforge.jnlp.util.logging.NoStdOutErrTest;
 import org.junit.AfterClass;
 import org.junit.BeforeClass;
@@ -59,7 +57,6 @@ import org.junit.Ignore;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
-import sun.net.www.protocol.jar.URLJarFile;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -556,9 +553,6 @@ public class JNLPClassLoaderTest extends NoStdOutErrTest {
         JNLPRuntime.setSecurityEnabled(false);
         JNLPRuntime.setDebug(true);
         getConfiguration().setProperty(ConfigurationConstants.KEY_ENABLE_MANIFEST_ATTRIBUTES_CHECK, "NONE");
-        if (JvmRuntimeSupport.usesLegacyUrlJarFileCallback()) {
-            URLJarFile.setCallBack(CachedJarFileCallback.getInstance());
-        }
         final ServerLauncher as = ServerAccess.getIndependentInstance(jnlp.getParent(), port);
         try {
             final URL jnlpUrl = new URL("http://localhost:" + port + "/test.jnlp");
@@ -571,9 +565,6 @@ public class JNLPClassLoaderTest extends NoStdOutErrTest {
             JNLPRuntime.setSecurityEnabled(securityBackup);
             JNLPRuntime.setDebug(verbose);
             getConfiguration().setProperty(ConfigurationConstants.KEY_ENABLE_MANIFEST_ATTRIBUTES_CHECK, manifestAttsBackup);
-            if (JvmRuntimeSupport.usesLegacyUrlJarFileCallback()) {
-                URLJarFile.setCallBack(null);
-            }
             as.stop();
 
             clearCache();

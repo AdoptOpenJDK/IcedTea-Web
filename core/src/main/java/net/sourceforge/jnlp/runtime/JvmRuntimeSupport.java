@@ -3,7 +3,7 @@ package net.sourceforge.jnlp.runtime;
 import net.adoptopenjdk.icedteaweb.JavaSystemProperties;
 
 /**
- * Runtime JVM feature detection for dual-path jar loading (legacy URLJarFile callback vs Java 23+).
+ * Runtime JVM feature detection.
  */
 public final class JvmRuntimeSupport {
 
@@ -11,24 +11,10 @@ public final class JvmRuntimeSupport {
     }
 
     /**
-     * @return true when running on Java 23 or newer (URLJarFile callback API removed).
-     */
-    public static boolean isJava23OrGreater() {
-        return getJavaMajorVersion() >= 23;
-    }
-
-    /**
      * @return true when running on Java 24 or newer (SecurityManager permanently disabled, see JEP 486).
      */
     public static boolean isJava24OrGreater() {
         return getJavaMajorVersion() >= 24;
-    }
-
-    /**
-     * @return true when the legacy {@code URLJarFile.setCallBack} integration should be used.
-     */
-    public static boolean usesLegacyUrlJarFileCallback() {
-        return !isJava23OrGreater();
     }
 
     /**

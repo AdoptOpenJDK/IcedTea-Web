@@ -46,8 +46,8 @@ import net.sourceforge.jnlp.cache.CacheUtil;
 import net.sourceforge.jnlp.cache.NativeLibraryStorage;
 import net.sourceforge.jnlp.config.ConfigurationConstants;
 import net.sourceforge.jnlp.runtime.ApplicationInstance;
-import net.sourceforge.jnlp.runtime.CachedJarFileCallback;
 import net.sourceforge.jnlp.runtime.CachedJarFileManager;
+import net.sourceforge.jnlp.runtime.CachedJarURLStreamHandler;
 import net.sourceforge.jnlp.runtime.JNLPRuntime;
 import net.sourceforge.jnlp.runtime.JvmRuntimeSupport;
 import net.sourceforge.jnlp.security.AppVerifier;
@@ -305,7 +305,8 @@ public class JNLPClassLoader extends URLClassLoader {
      *                                              comes.
      */
     private JNLPClassLoader(JNLPFile file, UpdatePolicy policy, String mainName, boolean enableCodeBase) throws LaunchException {
-        super(new URL[0], JNLPClassLoader.class.getClassLoader());
+        // jars are added by their remote location, CachedJarURLStreamHandler serves them from the cache
+        super(new URL[0], JNLPClassLoader.class.getClassLoader(), CachedJarURLStreamHandler.FACTORY);
 
         LOG.info("New classloader: {}", file.getFileLocation());
         strict = Boolean.parseBoolean(JNLPRuntime.getConfiguration().getProperty(ConfigurationConstants.KEY_STRICT_JNLP_CLASSLOADER));
@@ -907,18 +908,16 @@ public class JNLPClassLoader extends URLClassLoader {
                     continue; // JAR not found. Keep going.
                 }
 
-                final JarFile jarFile = new JarFile(localFile);
-
-                for (JarEntry entry : Collections.list(jarFile.entries())) {
-                    String jeName = entry.getName().replaceAll("/", ".");
-                    if (jeName.equals(desiredJarEntryName)) {
-                        foundMainJar = true;
-                        verifySignedJNLP(jarFile);
-                        break;
+                try (JarFile jarFile = new JarFile(localFile)) {
+                    for (JarEntry entry : Collections.list(jarFile.entries())) {
+                        String jeName = entry.getName().replaceAll("/", ".");
+                        if (jeName.equals(desiredJarEntryName)) {
+                            foundMainJar = true;
+                            verifySignedJNLP(jarFile);
+                            break;
+                        }
                     }
                 }
-
-                jarFile.close();
             } catch (IOException e) {
                 /*
                  * After this exception is caught, it is escaped. This will skip
@@ -1211,11 +1210,7 @@ public class JNLPClassLoader extends URLClassLoader {
             // add jar
             File localFile = tracker.getCacheFile(jar.getLocation());
             try {
-                if (JvmRuntimeSupport.isJava23OrGreater()) {
-                    activateJarModernClasspath(jar, localFile);
-                } else {
-                    activateJarLegacyClasspath(jar, localFile);
-                }
+                activateJar(jar, localFile);
             } catch (Exception ex) {
                 LOG.error("Error while activating jars", ex);
             }
@@ -1482,7 +1477,6 @@ public class JNLPClassLoader extends URLClassLoader {
 
         final URL remoteURL = desc.getLocation();
         final URL cachedUrl = tracker.getCacheURL(remoteURL); // blocks till download
-        final URL effectiveUrl = cachedUrl != null ? cachedUrl : remoteURL;
 
         available.remove(desc); // Resource downloaded. Remove from available list.
 
@@ -1506,22 +1500,15 @@ public class JNLPClassLoader extends URLClassLoader {
                             "The jar " + remoteURL + " is not signed like the rest of the application and would run in a sandbox");
                 }
 
-                if (JvmRuntimeSupport.isJava23OrGreater()) {
-                    registerJarSecurityLocations(remoteURL, effectiveUrl, security);
-                } else {
-                    jarLocationSecurityMap.put(new UrlKey(remoteURL), security);
-                }
+                jarLocationSecurityMap.put(new UrlKey(remoteURL), security);
 
                 return null;
             });
 
-            if (JvmRuntimeSupport.isJava23OrGreater()) {
-                addURL(effectiveUrl);
-                CachedJarFileManager.getInstance().addMapping(remoteURL, effectiveUrl);
-            } else {
-                addURL(remoteURL);
-                CachedJarFileCallback.getInstance().addMapping(remoteURL, cachedUrl != null ? cachedUrl : remoteURL);
+            if (cachedUrl != null) {
+                CachedJarFileManager.getInstance().addMapping(remoteURL, cachedUrl);
             }
+            addURL(remoteURL);
 
         } catch (Exception e) {
             // Do nothing. This code is called by loadClass which cannot
@@ -2092,72 +2079,40 @@ public class JNLPClassLoader extends URLClassLoader {
         final File f = tracker.getCacheFile(mainJarDesc.getLocation());
         if (f != null) {
             try (JarFile mainJar = new JarFile(f)) {
-                if (JvmRuntimeSupport.isJava23OrGreater()) {
-                    neutralizeManifestClassPath(mainJar.getNative());
-                }
                 return mainJar.getManifest().getMainAttributes().getValue(Attributes.Name.MAIN_CLASS);
             }
         }
         return null;
     }
 
-    private void activateJarModernClasspath(JARDesc jar, File localFile) throws Exception {
-        final URL location = getClassLoaderJarLocation(jar.getLocation(), localFile);
-        if (localFile != null) {
-            try (JarFile jarFile = new JarFile(localFile)) {
-                neutralizeManifestClassPath(jarFile.getNative());
-                processNestedJarsInArchive(jar, localFile, jarFile, true);
-            }
-        }
-
-        addURL(location);
-
-        if (localFile != null) {
-            try (JarFile jarFile = new JarFile(localFile.getAbsolutePath())) {
-                neutralizeManifestClassPath(jarFile.getNative());
-                JarIndexAccess index = JarIndexAccess.getJarIndex(jarFile.getNative());
-                if (index != null) {
-                    jarIndexes.add(index);
-                }
-            }
-        }
-
+    /**
+     * Makes the jar available to this class loader.
+     * <p>
+     * The jar is added by its remote location, like the code source of its classes. {@link CachedJarURLStreamHandler}
+     * serves it from the cached copy and ignores the Class-Path attribute of its manifest (not supported by JNLP).
+     * Jars with a local location ({@code file:} URL) are opened by the JDK directly.
+     *
+     * @param jar       the jar to activate
+     * @param localFile the cached copy of the jar, null if there is none (it is then downloaded when needed)
+     */
+    private void activateJar(JARDesc jar, File localFile) throws Exception {
         final URL remoteLocation = jar.getLocation();
-        final SecurityDesc jarSecurity = jarLocationSecurityMap.get(new UrlKey(remoteLocation));
-        if (jarSecurity != null) {
-            registerJarSecurityLocations(remoteLocation, location, jarSecurity);
-        }
-        CachedJarFileManager.getInstance().addMapping(remoteLocation, location);
-        LOG.debug("Activate jar (Java 23+): {}", location);
-    }
-
-    private void activateJarLegacyClasspath(JARDesc jar, File localFile) throws Exception {
-        URL location = jar.getLocation();
         if (localFile != null) {
-            location = localFile.toURI().toURL();
             try (JarFile jarFile = new JarFile(localFile)) {
-                processNestedJarsInArchive(jar, localFile, jarFile, false);
-            }
-        }
-
-        addURL(jar.getLocation());
-
-        if (localFile != null) {
-            try (JarFile jarFile = new JarFile(localFile.getAbsolutePath())) {
-                JarIndexAccess index = JarIndexAccess.getJarIndex(jarFile.getNative());
+                processNestedJarsInArchive(jar, localFile, jarFile);
+                final JarIndexAccess index = JarIndexAccess.getJarIndex(jarFile.getNative());
                 if (index != null) {
                     jarIndexes.add(index);
                 }
             }
-            CachedJarFileCallback.getInstance().addMapping(jar.getLocation(), localFile.toURI().toURL());
-        } else {
-            CachedJarFileCallback.getInstance().addMapping(jar.getLocation(), jar.getLocation());
+            // map before adding the location, another thread may load from it right away
+            CachedJarFileManager.getInstance().addMapping(remoteLocation, localFile.toURI().toURL());
         }
-        LOG.debug("Activate jar (Java < 23): remote={}, local={}", jar.getLocation(), location);
+        addURL(remoteLocation);
+        LOG.debug("Activate jar: {} (cached copy: {})", remoteLocation, localFile);
     }
 
-    private void processNestedJarsInArchive(JARDesc jar, File localFile, JarFile jarFile, boolean modernClasspath)
-            throws Exception {
+    private void processNestedJarsInArchive(JARDesc jar, File localFile, JarFile jarFile) throws Exception {
         for (JarEntry je : Collections.list(jarFile.entries())) {
             if (!je.getName().endsWith(".jar")) {
                 continue;
@@ -2212,15 +2167,15 @@ public class JNLPClassLoader extends URLClassLoader {
             }
 
             try {
-                if (modernClasspath) {
-                    addURL(fileURL);
-                    registerJarSecurityLocations(fileURL, fileURL, jarSecurity);
-                } else {
-                    URL fakeRemote = new URL(jar.getLocation().toString() + "!" + je.getName());
-                    CachedJarFileCallback.getInstance().addMapping(fakeRemote, fileURL);
-                    addURL(fakeRemote);
-                    jarLocationSecurityMap.put(new UrlKey(fakeRemote), jarSecurity);
-                }
+                // There is no remote location for a nested jar, hence fake one below the outer jar, which is
+                // served from the extracted file like any other cached jar. The JDK opens local (file:) jars
+                // directly, so a nested jar of a local jar is added by the location of the extracted file.
+                final URL location = UrlUtils.isLocalFile(jar.getLocation())
+                        ? fileURL
+                        : new URL(jar.getLocation().toString() + "!" + je.getName());
+                CachedJarFileManager.getInstance().addMapping(location, fileURL);
+                jarLocationSecurityMap.put(new UrlKey(location), jarSecurity);
+                addURL(location);
             } catch (MalformedURLException mfue) {
                 LOG.error("Unable to add extracted nested jar to classpath", mfue);
             }
@@ -2259,39 +2214,6 @@ public class JNLPClassLoader extends URLClassLoader {
         } catch (IOException | SecurityException e) {
             LOG.warn("Could not verify signature of {}, treating it as unsigned", jar, e);
             return false;
-        }
-    }
-
-    private URL getClassLoaderJarLocation(URL remoteLocation, File localFile) throws MalformedURLException {
-        if (localFile != null) {
-            return localFile.toURI().toURL();
-        }
-        return remoteLocation;
-    }
-
-    private void registerJarSecurityLocations(URL remoteLocation, URL effectiveLocation, SecurityDesc security) {
-        if (security == null) {
-            return;
-        }
-        if (remoteLocation != null) {
-            jarLocationSecurityMap.put(new UrlKey(remoteLocation), security);
-        }
-        if (effectiveLocation != null && (remoteLocation == null || !UrlUtils.equalUrls(remoteLocation, effectiveLocation))) {
-            jarLocationSecurityMap.put(new UrlKey(effectiveLocation), security);
-        }
-    }
-
-    private void neutralizeManifestClassPath(java.util.jar.JarFile jarFile) {
-        if (jarFile == null) {
-            return;
-        }
-        try {
-            if (jarFile.getManifest() != null && jarFile.getManifest().getMainAttributes() != null) {
-                jarFile.getManifest().getMainAttributes().putValue(Attributes.Name.CLASS_PATH.toString(), "");
-                LOG.debug("Class-Path attribute cleared for cached jar {}", jarFile.getName());
-            }
-        } catch (IOException | RuntimeException ex) {
-            LOG.debug("Unable to neutralize Class-Path attribute for jar {}", jarFile.getName(), ex);
         }
     }
 }

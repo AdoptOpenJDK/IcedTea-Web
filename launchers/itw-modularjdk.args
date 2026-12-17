@@ -10,7 +10,6 @@
 --add-exports=java.desktop/javax.jnlp=ALL-UNNAMED,java.desktop
 
 --add-exports=java.base/com.sun.net.ssl.internal.ssl=ALL-UNNAMED,java.desktop
---add-exports=java.base/sun.net.www.protocol.jar=ALL-UNNAMED,java.desktop
 --add-exports=java.base/sun.security.action=ALL-UNNAMED,java.desktop
 --add-exports=java.base/sun.security.provider=ALL-UNNAMED,java.desktop
 --add-exports=java.base/sun.security.util=ALL-UNNAMED,java.desktop
