@@ -91,7 +91,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.jar.Attributes;
@@ -245,14 +244,6 @@ public class JNLPClassLoader extends URLClassLoader {
      * CodebaseClassLoader.findClassNonRecursive(String).
      */
     private final Set<String> classpaths = Collections.synchronizedSet(new HashSet<>());
-
-    /**
-     * File entries in the jar files available to this classloader Synchronized
-     * sinc this field may become shared data between multiple classloading
-     * threads. See loadClass(String) and
-     * CodebaseClassLoader.findClassNonRecursive(String).
-     */
-    private final Set<String> jarEntries = Collections.synchronizedSet(new TreeSet<>());
 
     /**
      * Map of specific original (remote) CodeSource Urls to securitydesc
@@ -1372,7 +1363,7 @@ public class JNLPClassLoader extends URLClassLoader {
      * process to hang. More information in the mailing list archives:
      * http://mail.openjdk.java.net/pipermail/distro-pkg-dev/2013-September/024536.html
      * <p>
-     * Affected fields: available, classpaths, jarIndexes, jarEntries,
+     * Affected fields: available, classpaths, jarIndexes,
      * jarLocationSecurityMap
      */
     @Override
@@ -2169,7 +2160,6 @@ public class JNLPClassLoader extends URLClassLoader {
             throws Exception {
         for (JarEntry je : Collections.list(jarFile.entries())) {
             if (!je.getName().endsWith(".jar")) {
-                jarEntries.add(je.getName());
                 continue;
             }
 
@@ -2206,6 +2196,21 @@ public class JNLPClassLoader extends URLClassLoader {
             }
             final SecurityDesc jarSecurity = securityDelegate.getJarPermissions(codebase);
 
+            // Java 24+ (JEP 486): the nested jar inherits the permissions of the application, but its classes only
+            // got them (via getPermissions) if they are signed themselves - unsigned classes were sandboxed. Without
+            // SecurityManager they cannot be confined, hence do not add such a nested jar unless the user accepted it.
+            if (!JvmRuntimeSupport.isSecurityManagerSupported()
+                    && SecurityDelegateImpl.requiresSandbox(jarSecurity, allClassesSigned(new File(extractedJarLocation)))) {
+                try {
+                    SecurityDelegateImpl.checkSandboxAvailable(file, "The nested jar " + je.getName() + " in "
+                            + jar.getLocation() + " contains unsigned classes or the application does not request"
+                            + " all-permissions, hence it would run in a sandbox");
+                } catch (LaunchException e) {
+                    LOG.error("Not adding nested jar {} of {} to the classpath", je.getName(), jar.getLocation());
+                    continue;
+                }
+            }
+
             try {
                 if (modernClasspath) {
                     addURL(fileURL);
@@ -2219,8 +2224,41 @@ public class JNLPClassLoader extends URLClassLoader {
             } catch (MalformedURLException mfue) {
                 LOG.error("Unable to add extracted nested jar to classpath", mfue);
             }
+        }
+    }
 
-            jarEntries.add(je.getName());
+    /**
+     * Returns whether every class in the given jar is signed, i.e. whether the classes would get a
+     * {@link java.security.CodeSource} with code signers when loaded from it. This is what
+     * {@link #getPermissions(java.security.CodeSource)} relies on to grant more than sandbox permissions.
+     * Other entries (resources) do not matter as they cannot carry code.
+     *
+     * @param jar the jar file to check
+     * @return true if all classes are signed (also if there are no classes), false if at least one class is
+     * unsigned, the jar cannot be read or a signature is invalid
+     */
+    static boolean allClassesSigned(final File jar) {
+        try (java.util.jar.JarFile jarFile = new java.util.jar.JarFile(jar, true)) {
+            final byte[] buffer = new byte[8192];
+            for (JarEntry entry : Collections.list(jarFile.entries())) {
+                if (entry.isDirectory() || !entry.getName().endsWith(".class")) {
+                    continue;
+                }
+                // the code signers of an entry are only known after the entry has been read completely
+                try (InputStream in = jarFile.getInputStream(entry)) {
+                    while (in.read(buffer) != -1) {
+                        // read to the end to verify the signature
+                    }
+                }
+                if (entry.getCodeSigners() == null) {
+                    LOG.debug("Class {} in {} is not signed", entry.getName(), jar);
+                    return false;
+                }
+            }
+            return true;
+        } catch (IOException | SecurityException e) {
+            LOG.warn("Could not verify signature of {}, treating it as unsigned", jar, e);
+            return false;
         }
     }
 
