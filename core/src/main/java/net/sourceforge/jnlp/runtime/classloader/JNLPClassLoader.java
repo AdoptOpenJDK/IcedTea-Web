@@ -840,6 +840,14 @@ public class JNLPClassLoader extends URLClassLoader {
 
         setSecurity();
 
+        // Java 24+ (JEP 486): unsigned applications and applications not requesting all-permissions would run
+        // in a sandbox, which cannot be enforced without SecurityManager. Partially signed applications are
+        // checked when the user is prompted (SecurityDelegate.promptUserOnPartialSigning).
+        if (SecurityDelegateImpl.requiresSandbox(security, getSigning())) {
+            SecurityDelegateImpl.checkSandboxAvailable(file,
+                    "The application is unsigned or does not request all-permissions and would run in a sandbox");
+        }
+
         initializeManifestAttributesChecker();
         mac.checkAll();
 
@@ -1499,6 +1507,13 @@ public class JNLPClassLoader extends URLClassLoader {
                 checkTrustWithUser();
 
                 final SecurityDesc security = securityDelegate.getJarPermissions(file.getCodeBase());
+
+                // Java 24+ (JEP 486): a jar added later which would be sandboxed (e.g. an unsigned jar) cannot be
+                // confined without SecurityManager. Throwing here leaves the jar off the classpath (see catch below).
+                if (SecurityDelegateImpl.requiresSandbox(security, jcv.isFullySigned())) {
+                    SecurityDelegateImpl.checkSandboxAvailable(file,
+                            "The jar " + remoteURL + " is not signed like the rest of the application and would run in a sandbox");
+                }
 
                 if (JvmRuntimeSupport.isJava23OrGreater()) {
                     registerJarSecurityLocations(remoteURL, effectiveUrl, security);
