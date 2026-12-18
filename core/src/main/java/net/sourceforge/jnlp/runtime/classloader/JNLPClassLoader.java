@@ -46,8 +46,10 @@ import net.sourceforge.jnlp.cache.CacheUtil;
 import net.sourceforge.jnlp.cache.NativeLibraryStorage;
 import net.sourceforge.jnlp.config.ConfigurationConstants;
 import net.sourceforge.jnlp.runtime.ApplicationInstance;
-import net.sourceforge.jnlp.runtime.CachedJarFileCallback;
+import net.sourceforge.jnlp.runtime.CachedJarFileManager;
+import net.sourceforge.jnlp.runtime.CachedJarURLStreamHandler;
 import net.sourceforge.jnlp.runtime.JNLPRuntime;
+import net.sourceforge.jnlp.runtime.JvmRuntimeSupport;
 import net.sourceforge.jnlp.security.AppVerifier;
 import net.sourceforge.jnlp.security.JNLPAppVerifier;
 import net.sourceforge.jnlp.tools.JarCertVerifier;
@@ -89,7 +91,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.jar.Attributes;
@@ -245,14 +246,6 @@ public class JNLPClassLoader extends URLClassLoader {
     private final Set<String> classpaths = Collections.synchronizedSet(new HashSet<>());
 
     /**
-     * File entries in the jar files available to this classloader Synchronized
-     * sinc this field may become shared data between multiple classloading
-     * threads. See loadClass(String) and
-     * CodebaseClassLoader.findClassNonRecursive(String).
-     */
-    private final Set<String> jarEntries = Collections.synchronizedSet(new TreeSet<>());
-
-    /**
      * Map of specific original (remote) CodeSource Urls to securitydesc
      * Synchronized since this field may become shared data between multiple
      * classloading threads. See loadClass(String) and
@@ -312,7 +305,8 @@ public class JNLPClassLoader extends URLClassLoader {
      *                                              comes.
      */
     private JNLPClassLoader(JNLPFile file, UpdatePolicy policy, String mainName, boolean enableCodeBase) throws LaunchException {
-        super(new URL[0], JNLPClassLoader.class.getClassLoader());
+        // jars are added by their remote location, CachedJarURLStreamHandler serves them from the cache
+        super(new URL[0], JNLPClassLoader.class.getClassLoader(), CachedJarURLStreamHandler.FACTORY);
 
         LOG.info("New classloader: {}", file.getFileLocation());
         strict = Boolean.parseBoolean(JNLPRuntime.getConfiguration().getProperty(ConfigurationConstants.KEY_STRICT_JNLP_CLASSLOADER));
@@ -359,8 +353,28 @@ public class JNLPClassLoader extends URLClassLoader {
     }
 
     private static boolean isCertUnderestimated() {
-        return Boolean.parseBoolean(JNLPRuntime.getConfiguration().getProperty(ConfigurationConstants.KEY_SECURITY_ITW_IGNORECERTISSUES))
-                && !JNLPRuntime.isSecurityEnabled();
+        return isCertUnderestimated(
+                Boolean.parseBoolean(JNLPRuntime.getConfiguration().getProperty(ConfigurationConstants.KEY_SECURITY_ITW_IGNORECERTISSUES)),
+                JvmRuntimeSupport.isSecurityManagerSupported(),
+                JNLPRuntime.isSecurityEnabled(),
+                JNLPRuntime.isSecurityDisabledByUser());
+    }
+
+    /**
+     * Certificate issues are only ignored if {@link ConfigurationConstants#KEY_SECURITY_ITW_IGNORECERTISSUES} is true
+     * and security is disabled. On Java 24+ security is always disabled (no SecurityManager, JEP 486), hence there
+     * only an explicit user choice (-nosecurity or deployment.nosecurity) counts, as on older Java versions.
+     *
+     * @param ignoreCertIssues       value of {@link ConfigurationConstants#KEY_SECURITY_ITW_IGNORECERTISSUES}
+     * @param smSupported            whether a SecurityManager can be installed (false on Java 24+)
+     * @param securityEnabled        {@link JNLPRuntime#isSecurityEnabled()}
+     * @param securityDisabledByUser {@link JNLPRuntime#isSecurityDisabledByUser()}
+     * @return true if certificate issues are to be ignored
+     */
+    static boolean isCertUnderestimated(final boolean ignoreCertIssues, final boolean smSupported,
+                                        final boolean securityEnabled, final boolean securityDisabledByUser) {
+        final boolean securityDisabled = smSupported ? !securityEnabled : securityDisabledByUser;
+        return ignoreCertIssues && securityDisabled;
     }
 
     static void consultCertificateSecurityException(LaunchException ex) throws LaunchException {
@@ -818,6 +832,14 @@ public class JNLPClassLoader extends URLClassLoader {
 
         setSecurity();
 
+        // Java 24+ (JEP 486): unsigned applications and applications not requesting all-permissions would run
+        // in a sandbox, which cannot be enforced without SecurityManager. Partially signed applications are
+        // checked when the user is prompted (SecurityDelegate.promptUserOnPartialSigning).
+        if (SecurityDelegateImpl.requiresSandbox(security, getSigning())) {
+            SecurityDelegateImpl.checkSandboxAvailable(file,
+                    "The application is unsigned or does not request all-permissions and would run in a sandbox");
+        }
+
         initializeManifestAttributesChecker();
         mac.checkAll();
 
@@ -886,18 +908,16 @@ public class JNLPClassLoader extends URLClassLoader {
                     continue; // JAR not found. Keep going.
                 }
 
-                final JarFile jarFile = new JarFile(localFile);
-
-                for (JarEntry entry : Collections.list(jarFile.entries())) {
-                    String jeName = entry.getName().replaceAll("/", ".");
-                    if (jeName.equals(desiredJarEntryName)) {
-                        foundMainJar = true;
-                        verifySignedJNLP(jarFile);
-                        break;
+                try (JarFile jarFile = new JarFile(localFile)) {
+                    for (JarEntry entry : Collections.list(jarFile.entries())) {
+                        String jeName = entry.getName().replaceAll("/", ".");
+                        if (jeName.equals(desiredJarEntryName)) {
+                            foundMainJar = true;
+                            verifySignedJNLP(jarFile);
+                            break;
+                        }
                     }
                 }
-
-                jarFile.close();
             } catch (IOException e) {
                 /*
                  * After this exception is caught, it is escaped. This will skip
@@ -1190,102 +1210,7 @@ public class JNLPClassLoader extends URLClassLoader {
             // add jar
             File localFile = tracker.getCacheFile(jar.getLocation());
             try {
-                URL location = jar.getLocation(); // non-cacheable, use source location
-                if (localFile != null) {
-                    location = localFile.toURI().toURL(); // cached file
-                    // This is really not the best way.. but we need some way for
-                    // PluginAppletViewer::getCachedImageRef() to check if the image
-                    // is available locally, and it cannot use getResources() because
-                    // that prefetches the resource, which confuses MediaTracker.waitForAll()
-                    // which does a wait(), waiting for notification (presumably
-                    // thrown after a resource is fetched). This bug manifests itself
-                    // particularly when using The FileManager applet from Webmin.
-                    try (JarFile jarFile = new JarFile(localFile)) {
-                        for (JarEntry je : Collections.list(jarFile.entries())) {
-
-                            // another jar in my jar? it is more likely than you think
-                            if (je.getName().endsWith(".jar")) {
-                                // We need to extract that jar so that it can be loaded
-                                // (inline loading with "jar:..!/..." path will not work
-                                // with standard classloader methods)
-
-                                String name = je.getName();
-                                if (name.contains("..")) {
-                                    name = CacheUtil.hex(name, name);
-                                }
-                                String extractedJarLocation = localFile + ".nested/" + name;
-                                File parentDir = new File(extractedJarLocation).getParentFile();
-                                if (!parentDir.isDirectory() && !parentDir.mkdirs()) {
-                                    throw new RuntimeException("Unable to extract nested jar.");
-                                }
-                                FileOutputStream extractedJar = new FileOutputStream(extractedJarLocation);
-                                InputStream is = jarFile.getInputStream(je);
-
-                                byte[] bytes = new byte[1024];
-                                int read = is.read(bytes);
-                                int fileSize = read;
-                                while (read > 0) {
-                                    extractedJar.write(bytes, 0, read);
-                                    read = is.read(bytes);
-                                    fileSize += read;
-                                }
-
-                                is.close();
-                                extractedJar.close();
-
-                                // 0 byte file? skip
-                                if (fileSize <= 0) {
-                                    continue;
-                                }
-
-                                tracker.addResource(new File(extractedJarLocation).toURI().toURL(), (VersionString) null);
-
-                                URL codebase = file.getCodeBase();
-                                if (codebase == null) {
-                                    //FIXME: codebase should be the codebase of the Main Jar not
-                                    //the location. Although, it still works in the current state.
-                                    codebase = file.getResources().getMainJAR().getLocation();
-                                }
-
-                                final SecurityDesc jarSecurity = securityDelegate.getJarPermissions(codebase);
-
-                                try {
-                                    URL fileURL = new URL("file://" + extractedJarLocation);
-                                    // there is no remote URL for this, so lets fake one
-                                    URL fakeRemote = new URL(jar.getLocation().toString() + "!" + je.getName());
-                                    CachedJarFileCallback.getInstance().addMapping(fakeRemote, fileURL);
-                                    addURL(fakeRemote);
-
-                                    jarLocationSecurityMap.put(new UrlKey(fakeRemote), jarSecurity);
-
-                                } catch (MalformedURLException mfue) {
-                                    LOG.error("Unable to add extracted nested jar to classpath", mfue);
-                                }
-                            }
-
-                            jarEntries.add(je.getName());
-                        }
-                    }
-                }
-
-                addURL(jar.getLocation());
-
-                // there is currently no mechanism to cache files per
-                // instance.. so only index cached files
-                if (localFile != null) {
-                    CachedJarFileCallback.getInstance().addMapping(jar.getLocation(), localFile.toURI().toURL());
-
-                    try (JarFile jarFile = new JarFile(localFile.getAbsolutePath())) {
-                        JarIndexAccess index = JarIndexAccess.getJarIndex(jarFile.getNative());
-                        if (index != null) {
-                            jarIndexes.add(index);
-                        }
-                    }
-                } else {
-                    CachedJarFileCallback.getInstance().addMapping(jar.getLocation(), jar.getLocation());
-                }
-
-                LOG.debug("Activate jar: {}", location);
+                activateJar(jar, localFile);
             } catch (Exception ex) {
                 LOG.error("Error while activating jars", ex);
             }
@@ -1433,7 +1358,7 @@ public class JNLPClassLoader extends URLClassLoader {
      * process to hang. More information in the mailing list archives:
      * http://mail.openjdk.java.net/pipermail/distro-pkg-dev/2013-September/024536.html
      * <p>
-     * Affected fields: available, classpaths, jarIndexes, jarEntries,
+     * Affected fields: available, classpaths, jarIndexes,
      * jarLocationSecurityMap
      */
     @Override
@@ -1568,13 +1493,22 @@ public class JNLPClassLoader extends URLClassLoader {
 
                 final SecurityDesc security = securityDelegate.getJarPermissions(file.getCodeBase());
 
+                // Java 24+ (JEP 486): a jar added later which would be sandboxed (e.g. an unsigned jar) cannot be
+                // confined without SecurityManager. Throwing here leaves the jar off the classpath (see catch below).
+                if (SecurityDelegateImpl.requiresSandbox(security, jcv.isFullySigned())) {
+                    SecurityDelegateImpl.checkSandboxAvailable(file,
+                            "The jar " + remoteURL + " is not signed like the rest of the application and would run in a sandbox");
+                }
+
                 jarLocationSecurityMap.put(new UrlKey(remoteURL), security);
 
                 return null;
             });
 
+            if (cachedUrl != null) {
+                CachedJarFileManager.getInstance().addMapping(remoteURL, cachedUrl);
+            }
             addURL(remoteURL);
-            CachedJarFileCallback.getInstance().addMapping(remoteURL, cachedUrl);
 
         } catch (Exception e) {
             // Do nothing. This code is called by loadClass which cannot
@@ -2144,9 +2078,142 @@ public class JNLPClassLoader extends URLClassLoader {
     public String getMainClassNameFromManifest(JARDesc mainJarDesc) throws IOException {
         final File f = tracker.getCacheFile(mainJarDesc.getLocation());
         if (f != null) {
-            final JarFile mainJar = new JarFile(f);
-            return mainJar.getManifest().getMainAttributes().getValue(Attributes.Name.MAIN_CLASS);
+            try (JarFile mainJar = new JarFile(f)) {
+                return mainJar.getManifest().getMainAttributes().getValue(Attributes.Name.MAIN_CLASS);
+            }
         }
         return null;
+    }
+
+    /**
+     * Makes the jar available to this class loader.
+     * <p>
+     * The jar is added by its remote location, like the code source of its classes. {@link CachedJarURLStreamHandler}
+     * serves it from the cached copy and ignores the Class-Path attribute of its manifest (not supported by JNLP).
+     * Jars with a local location ({@code file:} URL) are opened by the JDK directly.
+     *
+     * @param jar       the jar to activate
+     * @param localFile the cached copy of the jar, null if there is none (it is then downloaded when needed)
+     */
+    private void activateJar(JARDesc jar, File localFile) throws Exception {
+        final URL remoteLocation = jar.getLocation();
+        if (localFile != null) {
+            try (JarFile jarFile = new JarFile(localFile)) {
+                processNestedJarsInArchive(jar, localFile, jarFile);
+                final JarIndexAccess index = JarIndexAccess.getJarIndex(jarFile.getNative());
+                if (index != null) {
+                    jarIndexes.add(index);
+                }
+            }
+            // map before adding the location, another thread may load from it right away
+            CachedJarFileManager.getInstance().addMapping(remoteLocation, localFile.toURI().toURL());
+        }
+        addURL(remoteLocation);
+        LOG.debug("Activate jar: {} (cached copy: {})", remoteLocation, localFile);
+    }
+
+    private void processNestedJarsInArchive(JARDesc jar, File localFile, JarFile jarFile) throws Exception {
+        for (JarEntry je : Collections.list(jarFile.entries())) {
+            if (!je.getName().endsWith(".jar")) {
+                continue;
+            }
+
+            String name = je.getName();
+            if (name.contains("..")) {
+                name = CacheUtil.hex(name, name);
+            }
+            String extractedJarLocation = localFile + ".nested/" + name;
+            File parentDir = new File(extractedJarLocation).getParentFile();
+            if (!parentDir.isDirectory() && !parentDir.mkdirs()) {
+                throw new RuntimeException("Unable to extract nested jar.");
+            }
+            try (FileOutputStream extractedJar = new FileOutputStream(extractedJarLocation);
+                 InputStream is = jarFile.getInputStream(je)) {
+                byte[] bytes = new byte[1024];
+                int read = is.read(bytes);
+                int fileSize = read;
+                while (read > 0) {
+                    extractedJar.write(bytes, 0, read);
+                    read = is.read(bytes);
+                    fileSize += read;
+                }
+                if (fileSize <= 0) {
+                    continue;
+                }
+            }
+
+            final URL fileURL = new File(extractedJarLocation).toURI().toURL();
+            tracker.addResource(fileURL, (VersionString) null);
+
+            URL codebase = file.getCodeBase();
+            if (codebase == null) {
+                codebase = file.getResources().getMainJAR().getLocation();
+            }
+            final SecurityDesc jarSecurity = securityDelegate.getJarPermissions(codebase);
+
+            // Java 24+ (JEP 486): the nested jar inherits the permissions of the application, but its classes only
+            // got them (via getPermissions) if they are signed themselves - unsigned classes were sandboxed. Without
+            // SecurityManager they cannot be confined, hence do not add such a nested jar unless the user accepted it.
+            if (!JvmRuntimeSupport.isSecurityManagerSupported()
+                    && SecurityDelegateImpl.requiresSandbox(jarSecurity, allClassesSigned(new File(extractedJarLocation)))) {
+                try {
+                    SecurityDelegateImpl.checkSandboxAvailable(file, "The nested jar " + je.getName() + " in "
+                            + jar.getLocation() + " contains unsigned classes or the application does not request"
+                            + " all-permissions, hence it would run in a sandbox");
+                } catch (LaunchException e) {
+                    LOG.error("Not adding nested jar {} of {} to the classpath", je.getName(), jar.getLocation());
+                    continue;
+                }
+            }
+
+            try {
+                // There is no remote location for a nested jar, hence fake one below the outer jar, which is
+                // served from the extracted file like any other cached jar. The JDK opens local (file:) jars
+                // directly, so a nested jar of a local jar is added by the location of the extracted file.
+                final URL location = UrlUtils.isLocalFile(jar.getLocation())
+                        ? fileURL
+                        : new URL(jar.getLocation().toString() + "!" + je.getName());
+                CachedJarFileManager.getInstance().addMapping(location, fileURL);
+                jarLocationSecurityMap.put(new UrlKey(location), jarSecurity);
+                addURL(location);
+            } catch (MalformedURLException mfue) {
+                LOG.error("Unable to add extracted nested jar to classpath", mfue);
+            }
+        }
+    }
+
+    /**
+     * Returns whether every class in the given jar is signed, i.e. whether the classes would get a
+     * {@link java.security.CodeSource} with code signers when loaded from it. This is what
+     * {@link #getPermissions(java.security.CodeSource)} relies on to grant more than sandbox permissions.
+     * Other entries (resources) do not matter as they cannot carry code.
+     *
+     * @param jar the jar file to check
+     * @return true if all classes are signed (also if there are no classes), false if at least one class is
+     * unsigned, the jar cannot be read or a signature is invalid
+     */
+    static boolean allClassesSigned(final File jar) {
+        try (java.util.jar.JarFile jarFile = new java.util.jar.JarFile(jar, true)) {
+            final byte[] buffer = new byte[8192];
+            for (JarEntry entry : Collections.list(jarFile.entries())) {
+                if (entry.isDirectory() || !entry.getName().endsWith(".class")) {
+                    continue;
+                }
+                // the code signers of an entry are only known after the entry has been read completely
+                try (InputStream in = jarFile.getInputStream(entry)) {
+                    while (in.read(buffer) != -1) {
+                        // read to the end to verify the signature
+                    }
+                }
+                if (entry.getCodeSigners() == null) {
+                    LOG.debug("Class {} in {} is not signed", entry.getName(), jar);
+                    return false;
+                }
+            }
+            return true;
+        } catch (IOException | SecurityException e) {
+            LOG.warn("Could not verify signature of {}, treating it as unsigned", jar, e);
+            return false;
+        }
     }
 }

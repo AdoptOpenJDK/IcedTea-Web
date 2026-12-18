@@ -260,6 +260,11 @@ public class Defaults {
                     String.valueOf(false),
                     ValidatorFactory.createBooleanValidator()
             ),
+            Setting.createDefault(
+                    ConfigurationConstants.KEY_NOSANDBOX,
+                    String.valueOf(false),
+                    ValidatorFactory.createBooleanValidator()
+            ),
 
             /*
              * networking

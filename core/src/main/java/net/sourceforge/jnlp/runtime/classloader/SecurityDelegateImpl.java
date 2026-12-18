@@ -7,8 +7,11 @@ import net.adoptopenjdk.icedteaweb.jnlp.element.security.AppletPermissionLevel;
 import net.adoptopenjdk.icedteaweb.jnlp.element.security.SecurityDesc;
 import net.adoptopenjdk.icedteaweb.logging.Logger;
 import net.adoptopenjdk.icedteaweb.logging.LoggerFactory;
+import net.sourceforge.jnlp.JNLPFile;
 import net.sourceforge.jnlp.LaunchException;
+import net.sourceforge.jnlp.config.ConfigurationConstants;
 import net.sourceforge.jnlp.runtime.JNLPRuntime;
+import net.sourceforge.jnlp.runtime.JvmRuntimeSupport;
 import net.sourceforge.jnlp.security.PluginAppVerifier;
 import net.sourceforge.jnlp.tools.JarCertVerifier;
 
@@ -16,6 +19,7 @@ import java.net.URL;
 import java.security.Permission;
 import java.util.Collection;
 
+import static net.adoptopenjdk.icedteaweb.i18n.Translator.R;
 import static net.sourceforge.jnlp.LaunchException.FATAL;
 
 /**
@@ -132,6 +136,8 @@ public class SecurityDelegateImpl implements SecurityDelegate {
 
     @Override
     public void setRunInSandbox() throws LaunchException {
+        checkSandboxAvailable(classLoader.getJNLPFile(), "The application should run in a sandbox");
+
         if (runInSandbox && classLoader.getSecurity() != null
                 && !classLoader.jarLocationSecurityMap.isEmpty()) {
             throw new LaunchException(classLoader.getJNLPFile(), null, FATAL, "Initialization Error", "Run in Sandbox call performed too late.", "The classloader was notified to run the applet sandboxed, but security settings were already initialized.");
@@ -143,11 +149,86 @@ public class SecurityDelegateImpl implements SecurityDelegate {
         this.runInSandbox = true;
     }
 
+    /**
+     * @param securityManagerSupported whether a SecurityManager can be installed (false on Java 24+, JEP 486)
+     * @param noSandbox                whether running without sandbox was accepted (-java24nosandbox or
+     *                                 {@link ConfigurationConstants#KEY_NOSANDBOX}), see {@link JNLPRuntime#isNoSandbox()}
+     * @param securityDisabledByUser   whether the user disabled security explicitly (-nosecurity or
+     *                                 {@link ConfigurationConstants#KEY_NOSECURITY}), see {@link JNLPRuntime#isSecurityDisabledByUser()}
+     * @return true if code which would need a sandbox may run
+     */
+    static boolean isRunInSandboxPermitted(final boolean securityManagerSupported, final boolean noSandbox,
+                                           final boolean securityDisabledByUser) {
+        return securityManagerSupported || securityDisabledByUser || noSandbox;
+    }
+
+    /**
+     * Ensures that code which would need a sandbox may run although no sandbox can be enforced.
+     * <p>
+     * Since Java 24 there is no SecurityManager (JEP 486). Code that would be confined to a sandbox
+     * (unsigned code, code of applications not requesting all-permissions, or a sandbox chosen by the user)
+     * would therefore run with the full permissions of the user. This is only allowed if the user explicitly
+     * accepted it, either by setting {@link ConfigurationConstants#KEY_NOSANDBOX} to true (or the -java24nosandbox
+     * command line argument) or by disabling security
+     * (-nosecurity or {@link ConfigurationConstants#KEY_NOSECURITY}). The latter is consistent with older Java
+     * versions, where disabling security means that no SecurityManager is installed and no sandbox is enforced.
+     * Does nothing if a SecurityManager is supported (Java &lt; 24).
+     *
+     * @param file   the JNLP file of the application, used for the error message
+     * @param reason why a sandbox would be needed, used for logging
+     * @throws LaunchException if no sandbox is available and the user did not accept running without it
+     */
+    static void checkSandboxAvailable(final JNLPFile file, final String reason) throws LaunchException {
+        final boolean securityManagerSupported = JvmRuntimeSupport.isSecurityManagerSupported();
+        if (securityManagerSupported) {
+            return;
+        }
+        final boolean noSandbox = JNLPRuntime.isNoSandbox();
+        final boolean securityDisabledByUser = JNLPRuntime.isSecurityDisabledByUser();
+        if (!isRunInSandboxPermitted(securityManagerSupported, noSandbox, securityDisabledByUser)) {
+            LOG.error("{}, but there is no SecurityManager on Java 24+ (JEP 486), running without sandbox was not accepted"
+                    + " (-java24nosandbox / {}) and security was not disabled (-nosecurity / {}). Not running it.",
+                    reason, ConfigurationConstants.KEY_NOSANDBOX, ConfigurationConstants.KEY_NOSECURITY);
+            throw new LaunchException(file, null, FATAL, "Launch Error",
+                    R("LSandboxNotAvailable"), R("LSandboxNotAvailableInfo", ConfigurationConstants.KEY_NOSANDBOX));
+        }
+        LOG.warn("{}, but there is no SecurityManager on Java 24+ (JEP 486). It runs without sandbox because {}.", reason,
+                securityDisabledByUser ? "security was disabled (-nosecurity / " + ConfigurationConstants.KEY_NOSECURITY + ")"
+                        : "running without sandbox was accepted (-java24nosandbox / " + ConfigurationConstants.KEY_NOSANDBOX + ")");
+    }
+
+    /**
+     * Returns whether code would be confined to a sandbox (with a SecurityManager).
+     * <p>
+     * Code only gets full permissions if it is signed and the application requests all-permissions,
+     * see {@link JNLPClassLoader#getPermissions(java.security.CodeSource)}. Everything else is sandboxed;
+     * this includes j2ee-application-client-permissions, which is a restricted permission set as well.
+     *
+     * @param security    the security descriptor of the class loader or jar (may be null)
+     * @param fullySigned whether all the code concerned is signed
+     * @return true if the code would need a sandbox
+     */
+    static boolean requiresSandbox(final SecurityDesc security, final boolean fullySigned) {
+        return requiresSandbox(security == null ? null : security.getSecurityType(), fullySigned);
+    }
+
+    /**
+     * @param securityType the security type of the class loader or jar, e.g. {@link SecurityDesc#ALL_PERMISSIONS} (may be null)
+     * @param fullySigned  whether all the code concerned is signed
+     * @return true if the code would need a sandbox
+     * @see #requiresSandbox(SecurityDesc, boolean)
+     */
+    static boolean requiresSandbox(final Object securityType, final boolean fullySigned) {
+        return !fullySigned || !SecurityDesc.ALL_PERMISSIONS.equals(securityType);
+    }
+
     @Override
     public void promptUserOnPartialSigning() throws LaunchException {
         if (promptedForPartialSigning) {
             return;
         }
+        // the unsigned part of a partially signed application would be sandboxed
+        checkSandboxAvailable(classLoader.getJNLPFile(), "The application is partially signed and its unsigned code would run in a sandbox");
         promptedForPartialSigning = true;
         UnsignedAppletTrustConfirmation.checkPartiallySignedWithUserIfRequired(this, classLoader.getJNLPFile(), classLoader.jcv);
     }

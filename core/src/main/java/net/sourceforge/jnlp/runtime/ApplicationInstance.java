@@ -161,6 +161,8 @@ public class ApplicationInstance {
         final List<PropertyDesc> props = collectPropertiesFromJnlpHierarchy(new ArrayList<>(), file);
 
         if (!(props.size() == 0)) {
+            final Set<String> blackListedJnlpProperties = getBlackListedJnlpProperties();
+
             final CodeSource cs = new CodeSource(null, (java.security.cert.Certificate[]) null);
 
             final JNLPClassLoader loader = this.loader;
@@ -169,7 +171,6 @@ public class ApplicationInstance {
             final AccessControlContext acc = new AccessControlContext(new ProtectionDomain[] { pd });
 
             final PrivilegedAction<Object> setPropertiesAction = () -> {
-                final Set<String> blackListedJnlpProperties = getBlackListedJnlpProperties();
                 for (PropertyDesc propDesc : props) {
                     if (!blackListedJnlpProperties.contains(propDesc.getKey())) {
                         setSystemProperty(propDesc);

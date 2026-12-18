@@ -23,6 +23,7 @@ public enum CommandLineOptions {
     VERBOSE("-verbose", "BOVerbose"),
     DETAILS("-details", "BOVerbose"), //backward compatibility for itweb settings
     NOSEC("-nosecurity", "BONosecurity"),
+    JAVA24NOSANDBOX("-java24nosandbox", "BOJava24nosandbox"),
     NOUPDATE("-noupdate", "BONoupdate"),
     HEADLESS("-headless", "BOHeadless"),
     STRICT("-strict", "BOStrict"),
