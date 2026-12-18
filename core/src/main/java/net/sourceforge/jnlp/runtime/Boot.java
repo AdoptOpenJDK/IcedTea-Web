@@ -273,6 +273,10 @@ public final class Boot implements PrivilegedAction<Integer> {
             JNLPRuntime.setSecurityEnabled(false);
             LOG.debug("-nosecurity specified on cmdline hence isSecurityEnabled = {}", JNLPRuntime.isSecurityEnabled());
         }
+        if (optionParser.hasOption(CommandLineOptions.JAVA24NOSANDBOX)) {
+            JNLPRuntime.setNoSandboxByCommandLine(true);
+            LOG.debug("{} specified on cmdline", CommandLineOptions.JAVA24NOSANDBOX.getOption());
+        }
         if (optionParser.hasOption(CommandLineOptions.OFFLINE)) {
             JNLPRuntime.setOfflineForced(true);
         }

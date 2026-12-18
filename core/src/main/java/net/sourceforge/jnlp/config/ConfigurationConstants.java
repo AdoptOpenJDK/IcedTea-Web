@@ -122,10 +122,11 @@ public interface ConfigurationConstants {
      * can no longer be run in a sandbox. Setting this property to true explicitly accepts that
      * applications which do not request all-permissions are run without a sandbox, i.e. with the
      * full permissions of the user. It is ignored when running with Java versions older than 24.
+     * The -java24nosandbox command line argument has the same effect as setting this property to true.
      * {@link #KEY_NOSECURITY} and the -nosecurity command line argument imply this property, consistent with
      * older Java versions where disabling security means that no SecurityManager and hence no sandbox is used.
      */
-    String KEY_NOSANDBOX = "deployment.nosandbox";
+    String KEY_NOSANDBOX = "deployment.security.java24plus.nosandbox";
 
     /**
      * Boolean. Only show security prompts to user if true

@@ -81,6 +81,7 @@ public class CommandLineOptionsDefinition {
                 CommandLineOptions.UPDATE,
                 CommandLineOptions.VERBOSE,
                 CommandLineOptions.NOSEC,
+                CommandLineOptions.JAVA24NOSANDBOX,
                 CommandLineOptions.NOUPDATE,
                 CommandLineOptions.HEADLESS,
                 CommandLineOptions.STRICT,

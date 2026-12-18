@@ -157,6 +157,9 @@ public class JNLPRuntime {
     /** whether security was disabled explicitly by the user (-nosecurity or deployment.nosecurity) */
     private static boolean securityDisabledByUser = false;
 
+    /** whether running without sandbox on Java 24+ was accepted with the -java24nosandbox command line argument */
+    private static boolean noSandboxByCommandLine = false;
+
     /** whether debug mode is on */
     private static boolean debug = false;
 
@@ -278,9 +281,9 @@ public class JNLPRuntime {
             // and no Policy can be installed or enforced. Skip creating the JNLP Policy and
             // SecurityManager entirely; downstream callers null-check 'policy' and 'security'.
             LOG.warn("SecurityManager is permanently disabled on Java 24+ (JEP 486), applications cannot be run in a sandbox. "
-                    + "Applications which would need a sandbox only run if security is disabled (-nosecurity / {}) or {} is true; {} = {}",
-                    ConfigurationConstants.KEY_NOSECURITY, ConfigurationConstants.KEY_NOSANDBOX,
-                    ConfigurationConstants.KEY_NOSANDBOX, getConfiguration().getProperty(ConfigurationConstants.KEY_NOSANDBOX));
+                    + "Applications which would need a sandbox only run if security is disabled (-nosecurity / {}) "
+                    + "or running without sandbox is accepted (-java24nosandbox / {}); noSandbox = {}",
+                    ConfigurationConstants.KEY_NOSECURITY, ConfigurationConstants.KEY_NOSANDBOX, isNoSandbox());
             policy = null;
             security = null;
         }
@@ -616,6 +619,32 @@ public class JNLPRuntime {
      */
     public static boolean isSecurityDisabledByUser() {
         return securityDisabledByUser;
+    }
+
+    /**
+     * Sets whether the user accepted with the -java24nosandbox command line argument that applications
+     * which would need a sandbox run without sandbox on Java 24+. This method can only be called before
+     * initializing the runtime.
+     *
+     * @param noSandbox whether running without sandbox on Java 24+ is accepted
+     * @throws IllegalStateException if the runtime is already initialized
+     */
+    public static void setNoSandboxByCommandLine(final boolean noSandbox) {
+        checkInitialized();
+        noSandboxByCommandLine = noSandbox;
+    }
+
+    /**
+     * Returns whether the user accepted that applications which would need a sandbox run without sandbox
+     * on Java 24+ (no SecurityManager, JEP 486), i.e. by the -java24nosandbox command line argument or the
+     * {@link ConfigurationConstants#KEY_NOSANDBOX} deployment property. Disabling security
+     * ({@link #isSecurityDisabledByUser()}) implies this as well, but is not considered here.
+     *
+     * @return true if running without sandbox on Java 24+ was explicitly accepted
+     */
+    public static boolean isNoSandbox() {
+        return noSandboxByCommandLine
+                || Boolean.parseBoolean(getConfiguration().getProperty(ConfigurationConstants.KEY_NOSANDBOX));
     }
 
     /**

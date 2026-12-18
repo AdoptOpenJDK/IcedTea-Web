@@ -10,26 +10,23 @@ public class SecurityDelegateImplTest {
 
     @Test
     public void runInSandboxIsPermittedWhenSecurityManagerIsSupported() {
-        assertTrue(SecurityDelegateImpl.isRunInSandboxPermitted(true, null, false));
-        assertTrue(SecurityDelegateImpl.isRunInSandboxPermitted(true, "false", false));
-        assertTrue(SecurityDelegateImpl.isRunInSandboxPermitted(true, "true", false));
-        assertTrue(SecurityDelegateImpl.isRunInSandboxPermitted(true, null, true));
+        assertTrue(SecurityDelegateImpl.isRunInSandboxPermitted(true, false, false));
+        assertTrue(SecurityDelegateImpl.isRunInSandboxPermitted(true, true, false));
+        assertTrue(SecurityDelegateImpl.isRunInSandboxPermitted(true, false, true));
     }
 
     @Test
-    public void runInSandboxWithoutSecurityManagerRequiresNoSandboxProperty() {
-        assertFalse(SecurityDelegateImpl.isRunInSandboxPermitted(false, null, false));
-        assertFalse(SecurityDelegateImpl.isRunInSandboxPermitted(false, "", false));
-        assertFalse(SecurityDelegateImpl.isRunInSandboxPermitted(false, "false", false));
-        assertTrue(SecurityDelegateImpl.isRunInSandboxPermitted(false, "true", false));
-        assertTrue(SecurityDelegateImpl.isRunInSandboxPermitted(false, "TRUE", false));
+    public void runInSandboxWithoutSecurityManagerRequiresNoSandbox() {
+        // -java24nosandbox / deployment.security.java24plus.nosandbox
+        assertFalse(SecurityDelegateImpl.isRunInSandboxPermitted(false, false, false));
+        assertTrue(SecurityDelegateImpl.isRunInSandboxPermitted(false, true, false));
     }
 
     @Test
     public void runInSandboxWithoutSecurityManagerIsPermittedIfUserDisabledSecurity() {
         // -nosecurity / deployment.nosecurity: no sandbox, as with older Java versions
-        assertTrue(SecurityDelegateImpl.isRunInSandboxPermitted(false, null, true));
-        assertTrue(SecurityDelegateImpl.isRunInSandboxPermitted(false, "false", true));
+        assertTrue(SecurityDelegateImpl.isRunInSandboxPermitted(false, false, true));
+        assertTrue(SecurityDelegateImpl.isRunInSandboxPermitted(false, true, true));
     }
 
     @Test
