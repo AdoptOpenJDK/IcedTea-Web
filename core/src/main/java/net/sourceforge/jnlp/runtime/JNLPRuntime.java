@@ -36,6 +36,7 @@ import net.sourceforge.jnlp.config.ConfigurationConstants;
 import net.sourceforge.jnlp.config.DeploymentConfiguration;
 import net.sourceforge.jnlp.config.PathsAndFiles;
 import net.sourceforge.jnlp.runtime.classloader.CodeBaseClassLoader;
+import net.sourceforge.jnlp.runtime.classloader.DelegatingClassLoader;
 import net.sourceforge.jnlp.runtime.classloader.JNLPClassLoader;
 import net.sourceforge.jnlp.security.JNLPAuthenticator;
 import net.sourceforge.jnlp.security.KeyStores;
@@ -77,12 +78,17 @@ import java.security.Policy;
 import java.security.Security;
 import java.text.DateFormat;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Date;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.ServiceLoader;
+import java.util.WeakHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
 
+import static java.util.Optional.empty;
 import static net.sourceforge.jnlp.runtime.ForkingStrategy.IF_JNLP_REQUIRES;
 import static net.sourceforge.jnlp.util.UrlUtils.FILE_PROTOCOL;
 
@@ -156,6 +162,9 @@ public class JNLPRuntime {
 
     /** whether security was disabled explicitly by the user (-nosecurity or deployment.nosecurity) */
     private static boolean securityDisabledByUser = false;
+
+    /** applications launched in this JVM (weak keys, values unused), see {@link #getApplication()} */
+    private static final Map<ApplicationInstance, Boolean> launchedApplications = Collections.synchronizedMap(new WeakHashMap<>());
 
     /** whether running without sandbox on Java 24+ was accepted with the -java24nosandbox command line argument */
     private static boolean noSandboxByCommandLine = false;
@@ -720,6 +729,13 @@ public class JNLPRuntime {
     }
 
     /**
+     * Returns the current application.
+     * <p>
+     * With SecurityManager (Java &lt; 24) it is determined by {@link JNLPSecurityManager#getApplication()}.
+     * Without SecurityManager (Java 24+) by the context class loader of the current thread
+     * ({@code findApplicationViaContextClassLoader()}), and if that fails, it is the only running application
+     * of this JVM ({@code findApplicationViaLaunchedApplications()}).
+     *
      * @return the current Application, or null if none can be
      * determined.
      */
@@ -727,48 +743,90 @@ public class JNLPRuntime {
         if (security != null) {
             return security.getApplication();
         }
-        // Java 24+ path: no SecurityManager available, fall back to walking the
-        // context-classloader chain of the current thread. This works because
-        // Launcher#setContextClassLoaderForAllThreads installs the app's
-        // JNLPClassLoader as the CCL on every thread in the app's ThreadGroup
-        // before main() is invoked, so JNLP services querying the "current
-        // application" from app code (XSingleInstanceService, XBasicService,
-        // XPersistenceService, XDownloadService, JNLPPolicy, ServiceUtil, ...)
-        // still resolve to the right ApplicationInstance.
-        return findApplicationViaContextClassLoader(Thread.currentThread());
+        // No SecurityManager (Java 24+): the call stack (getClassContext()) cannot be walked any more,
+        // which the SecurityManager does if the context class loader does not lead to the application.
+        return findApplicationViaContextClassLoader()
+                .orElseGet(JNLPRuntime::findApplicationViaLaunchedApplications);
     }
 
     /**
      * SecurityManager-free equivalent of the primary lookup path that
      * {@link JNLPSecurityManager#getApplication(Thread, Class[], int)} performs:
-     * walk the context classloader chain of {@code thread} until a
+     * walk the context class loader chain of the current thread until a
      * {@link JNLPClassLoader} with a non-null {@link ApplicationInstance} is found.
+     * <p>
+     * A {@link CodeBaseClassLoader} is replaced by its JNLP class loader, and the {@link DelegatingClassLoader} by the
+     * class loader it delegates to. The latter is the context class loader of an event dispatch thread which is
+     * (re)started after {@code Launcher#setContextClassLoaderForAllThreads}, e.g. after the AWT auto-shutdown
+     * stopped an idle event dispatch thread, as the event queue keeps the context class loader it was created with.
      *
-     * @param thread the thread whose context classloader chain should be searched
-     * @return the resolved {@link ApplicationInstance}, or {@code null} when none can be determined
+     * @return the resolved {@link ApplicationInstance}, or {@code empty} when none can be determined
      */
-    private static ApplicationInstance findApplicationViaContextClassLoader(final Thread thread) {
-        if (thread == null) {
-            return null;
-        }
+    static Optional<ApplicationInstance> findApplicationViaContextClassLoader() {
+        final Thread thread = Thread.currentThread();
         ClassLoader cl = thread.getContextClassLoader();
         while (cl != null) {
+            if (cl instanceof DelegatingClassLoader) {
+                final ClassLoader delegate = ((DelegatingClassLoader) cl).getClassLoader();
+                cl = delegate != cl ? delegate : cl.getParent();
+                continue;
+            }
             // Same unwrapping logic as JNLPSecurityManager#getJnlpClassLoader.
             if (cl instanceof CodeBaseClassLoader) {
                 cl = ((CodeBaseClassLoader) cl).getParentJNLPClassLoader();
                 if (cl == null) {
-                    return null;
+                    return empty();
                 }
             }
             if (cl instanceof JNLPClassLoader) {
                 final ApplicationInstance app = ((JNLPClassLoader) cl).getApplication();
                 if (app != null) {
-                    return app;
+                    return Optional.of(app);
                 }
             }
             cl = cl.getParent();
         }
-        return null;
+        return empty();
+    }
+
+    /**
+     * Fallback of {@link #getApplication()} without SecurityManager (Java 24+) if the application cannot be determined
+     * by the context class loader of the current thread, e.g. on a thread of the common ForkJoinPool, which has the
+     * system class loader as context class loader. It replaces the walk over the call stack that the SecurityManager
+     * performs in this case.
+     * <p>
+     * javaws runs one application per JVM, hence this is the only running application registered with
+     * {@link #addLaunchedApplication(ApplicationInstance)}. If several applications are running, it would be a guess,
+     * hence none is returned.
+     *
+     * @return the only running launched application, or null if there is none or several are running
+     */
+    static ApplicationInstance findApplicationViaLaunchedApplications() {
+        ApplicationInstance onlyRunning = null;
+        final List<ApplicationInstance> launched;
+        synchronized (launchedApplications) {
+            launched = new ArrayList<>(launchedApplications.keySet());
+        }
+        for (ApplicationInstance app : launched) {
+            if (app.isRunning()) {
+                if (onlyRunning != null) {
+                    LOG.debug("Cannot determine the current application by the context class loader, and several applications are running");
+                    return null;
+                }
+                onlyRunning = app;
+            }
+        }
+        return onlyRunning;
+    }
+
+    /**
+     * Registers an application launched in this JVM. Used by {@link #getApplication()} without SecurityManager
+     * (Java 24+) if the application cannot be determined by the context class loader of the current thread.
+     *
+     * @param application the launched application
+     */
+    public static void addLaunchedApplication(final ApplicationInstance application) {
+        launchedApplications.put(application, Boolean.TRUE);
     }
 
     /**

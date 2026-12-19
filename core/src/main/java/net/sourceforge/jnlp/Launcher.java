@@ -381,6 +381,7 @@ public class Launcher {
 
             final ApplicationInstance app = createApplication(file);
             app.initialize();
+            JNLPRuntime.addLaunchedApplication(app);
 
             final String mainName = app.getMainClassName();
 
@@ -565,6 +566,7 @@ public class Launcher {
              setContextClassLoaderForAllThreads(appletInstance.getThreadGroup(), appletInstance.getClassLoader());
 
             loader.setApplication(appletInstance);
+            JNLPRuntime.addLaunchedApplication(appletInstance);
 
             // Initialize applet now that ServiceManager has access to its
             // appletInstance.
