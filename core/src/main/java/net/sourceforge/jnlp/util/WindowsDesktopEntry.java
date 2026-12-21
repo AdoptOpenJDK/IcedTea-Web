@@ -230,11 +230,11 @@ public class WindowsDesktopEntry implements GenericDesktopEntry {
             try (final InputStream is = p.getInputStream()) {
                 final String output = IOUtils.readContentAsUtf8String(is);
                 if (p.exitValue() == 0) {
-                    if (!StringUtils.isBlank(output)) {
+                    if (StringUtils.isNotBlank(output)) {
                         final int typeIndex = output.indexOf(typeName);
                         if (typeIndex != -1) {
                             final String desktopPath = output.substring(typeIndex + typeName.length());
-                            if (!StringUtils.isBlank(desktopPath)) {
+                            if (StringUtils.isNotBlank(desktopPath)) {
                                 return desktopPath.trim();
                             }
                         }

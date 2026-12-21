@@ -32,6 +32,7 @@ obligated to do so. If you do not wish to do so, delete this exception
 statement from your version. */
 package net.adoptopenjdk.icedteaweb.resources.initializer;
 
+import net.adoptopenjdk.icedteaweb.StringUtils;
 import net.adoptopenjdk.icedteaweb.jnlp.version.VersionId;
 import net.adoptopenjdk.icedteaweb.jnlp.version.VersionString;
 import net.adoptopenjdk.icedteaweb.logging.Logger;
@@ -45,7 +46,6 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.stream.Collectors;
 
-import static net.adoptopenjdk.icedteaweb.StringUtils.isBlank;
 import static net.adoptopenjdk.icedteaweb.StringUtils.urlEncode;
 import static net.adoptopenjdk.icedteaweb.resources.JnlpDownloadProtocolConstants.CURRENT_VERSION_ID_QUERY_PARAM;
 import static net.adoptopenjdk.icedteaweb.resources.JnlpDownloadProtocolConstants.VERSION_ID_QUERY_PARAM;
@@ -170,7 +170,7 @@ class ResourceUrlCreator {
         final String path = emptyIfNull(resourceUrl.getPath());
 
         final List<String> queryParts = Arrays.stream(emptyIfNull(resourceUrl.getQuery()).split("&"))
-                .filter(s -> !isBlank(s))
+                .filter(StringUtils::isNotBlank)
                 .filter(s -> !s.startsWith(VERSION_ID_QUERY_PARAM + "="))
                 .filter(s -> !s.startsWith(CURRENT_VERSION_ID_QUERY_PARAM + "="))
                 .collect(Collectors.toList());

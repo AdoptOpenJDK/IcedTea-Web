@@ -180,7 +180,7 @@ public class CacheUtil {
             }
         } else {
             path.append(locationPath.replace('/', File.separatorChar));
-            if (!StringUtils.isBlank(queryPart)) {
+            if (StringUtils.isNotBlank(queryPart)) {
                 path.append(".").append(queryPart);
             }
 

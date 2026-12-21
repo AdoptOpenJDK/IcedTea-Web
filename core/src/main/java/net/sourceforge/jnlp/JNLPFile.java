@@ -262,7 +262,7 @@ public class JNLPFile {
         final String httpAgent = getResources().getPropertiesMap().get(HTTP_AGENT);
         final boolean httpAgentBlackListed = ApplicationInstance.getBlackListedJnlpProperties().contains(HTTP_AGENT);
         // Do not set http.agent in stage 2 as it can be set from  the vmarg to the jvm
-        if (!StringUtils.isBlank(httpAgent) && !httpAgentBlackListed) {
+        if (StringUtils.isNotBlank(httpAgent) && !httpAgentBlackListed) {
             System.setProperty(HTTP_AGENT, httpAgent);
             if (!HttpURLConnection.userAgent.contains(httpAgent)) {
                 LOG.warn("Cannot set HTTP User-Agent as a connection has been opened before reading the JNLP file");
@@ -522,7 +522,7 @@ public class JNLPFile {
                 .forEach(itemEntry -> {
                     final List<Object> newValues = itemEntry.getValue().stream()
                             .filter(v -> v != null)
-                            .filter(v -> !StringUtils.isBlank(v.toString()))
+                            .filter(v -> StringUtils.isNotBlank(v.toString()))
                             .collect(toList());
 
                     mergedItems.computeIfAbsent(itemEntry.getKey(), k -> new ArrayList<>()).addAll(newValues);

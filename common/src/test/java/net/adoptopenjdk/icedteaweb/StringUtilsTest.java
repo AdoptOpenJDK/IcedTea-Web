@@ -2,6 +2,7 @@ package net.adoptopenjdk.icedteaweb;
 
 import org.junit.Test;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.stream.Stream;
 
@@ -26,7 +27,7 @@ public class StringUtilsTest {
     @Test
     public void nullEmptyAndWhitespaceOnlyShouldAllBeBlank() {
         // given
-        final Stream<String> allBlanks = Stream.of(
+        final List<String> allBlanks = Arrays.asList(
                 null,
                 "",
                 " ",
@@ -40,12 +41,13 @@ public class StringUtilsTest {
 
         // then
         allBlanks.forEach(s -> assertThat(StringUtils.isBlank(s), is(true)));
+        allBlanks.forEach(s -> assertThat(StringUtils.isNotBlank(s), is(false)));
     }
 
     @Test
     public void stringWithNonWhitespaceShouldNotBeBlank() {
         // given
-        final Stream<String> allBlanks = Stream.of(
+        final List<String> allBlanks = Arrays.asList(
                 "a",
                 "1",
                 "bbbb",
@@ -57,6 +59,7 @@ public class StringUtilsTest {
 
         // then
         allBlanks.forEach(s -> assertThat(StringUtils.isBlank(s), is(false)));
+        allBlanks.forEach(s -> assertThat(StringUtils.isNotBlank(s), is(true)));
     }
 
     @Test

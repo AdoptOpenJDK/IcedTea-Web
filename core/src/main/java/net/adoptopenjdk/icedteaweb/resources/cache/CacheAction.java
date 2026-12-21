@@ -10,6 +10,7 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import static net.adoptopenjdk.icedteaweb.StringUtils.isBlank;
+import static net.adoptopenjdk.icedteaweb.StringUtils.isNotBlank;
 import static net.adoptopenjdk.icedteaweb.resources.cache.CacheAction.ActionType.ADD;
 import static net.adoptopenjdk.icedteaweb.resources.cache.CacheAction.ActionType.NOOP;
 import static net.adoptopenjdk.icedteaweb.resources.cache.CacheAction.ActionType.REMOVE;
@@ -104,7 +105,7 @@ class CacheAction {
                     }
                 }
             }
-            if (access > -1 && !isBlank(id)) {
+            if (access > -1 && isNotBlank(id)) {
                 if (location != null) {
                     final CacheKey key = new CacheKey(location, version);
                     return createAddActionFor(new CacheIndexEntry(id, access, key));

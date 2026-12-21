@@ -42,6 +42,18 @@ public class StringUtils {
     }
 
     /**
+     * <p>Determines whether a given string is not blank. This is the negation
+     * of {@link #isBlank(String)}.</p>
+     *
+     * @param str The string to test.
+     * @return <code>true</code> if the string is not <code>null</code> and
+     * contains at least one non-whitespace character.
+     */
+    public static boolean isNotBlank(final String str) {
+        return !isBlank(str);
+    }
+
+    /**
      * Method for splitting long strings into multiple lines.
      * This is mainly used for pretty printing.
      * Whitespace characters in the input string are not handled specially.
@@ -91,7 +103,7 @@ public class StringUtils {
             return true;
         }
         final List<String> trimmedCandidates = Arrays.stream(candidates)
-                .filter(str -> !isBlank(str))
+                .filter(StringUtils::isNotBlank)
                 .map(String::trim)
                 .map(String::toLowerCase)
                 .collect(Collectors.toList());

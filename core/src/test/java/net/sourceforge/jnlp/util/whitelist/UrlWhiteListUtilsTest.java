@@ -240,7 +240,7 @@ public class UrlWhiteListUtilsTest {
 
     private static List<WhitelistEntry> parseWhiteListEntries(String... rawEntries) {
         return Stream.of(rawEntries)
-                .filter(s -> !StringUtils.isBlank(s))
+                .filter(StringUtils::isNotBlank)
                 .map(UrlWhiteListUtils::parseEntry)
                 .collect(Collectors.toList());
     }

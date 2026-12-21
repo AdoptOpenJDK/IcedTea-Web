@@ -108,7 +108,7 @@ public abstract class JNLPProxySelector extends ProxySelector {
         }
 
         bypassList = config.getPropertyAsList(ConfigurationConstants.KEY_PROXY_BYPASS_LIST).stream()
-                .filter(s -> !StringUtils.isBlank(s))
+                .filter(StringUtils::isNotBlank)
                 .collect(Collectors.toList());
 
         bypassLocal = Boolean.valueOf(config
@@ -172,7 +172,7 @@ public abstract class JNLPProxySelector extends ProxySelector {
     @Override
     public List<Proxy> select(URI uri) {
         LOG.debug("Selecting proxy for: {}", uri);
-        
+
         if (inBypassList(uri)) {
             List<Proxy> proxies = Arrays.asList(new Proxy[] { Proxy.NO_PROXY });
             LOG.debug("Selected proxies: {}", Arrays.toString(proxies.toArray()));

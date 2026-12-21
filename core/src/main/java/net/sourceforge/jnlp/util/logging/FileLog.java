@@ -63,14 +63,14 @@ public final class FileLog {
 
     static {
         final String envPrefix = System.getenv(LOG_PREFIX_ENV);
-        if (!StringUtils.isBlank(envPrefix)) {
+        if (StringUtils.isNotBlank(envPrefix)) {
             logFileNamePrefix = envPrefix;
         } else {
             logFileNamePrefix = FILE_LOG_NAME_FORMATTER.format(new Date());
         }
 
         final String envPostfix = System.getenv(LOG_POSTFIX_ENV);
-        if (!StringUtils.isBlank(envPostfix)) {
+        if (StringUtils.isNotBlank(envPostfix)) {
             logFileNamePostfix = envPostfix;
         } else {
             logFileNamePostfix = "itw";

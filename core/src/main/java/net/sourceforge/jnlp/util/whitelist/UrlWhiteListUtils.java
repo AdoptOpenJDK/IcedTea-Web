@@ -29,7 +29,7 @@ public class UrlWhiteListUtils {
     public static List<WhitelistEntry> loadWhitelistFromConfiguration(final String whitelistPropertyName) {
         return JNLPRuntime.getConfiguration().getPropertyAsList(whitelistPropertyName)
                 .stream()
-                .filter(s -> !StringUtils.isBlank(s))
+                .filter(StringUtils::isNotBlank)
                 .map(UrlWhiteListUtils::parseEntry)
                 .collect(Collectors.toList());
     }
