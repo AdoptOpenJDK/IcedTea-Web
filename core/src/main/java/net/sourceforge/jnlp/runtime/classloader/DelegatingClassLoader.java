@@ -25,6 +25,13 @@ public class DelegatingClassLoader extends ClassLoader {
         this.classLoader = Assert.requireNonNull(loader, "loader");
     }
 
+    /**
+     * @return the class loader all calls are currently delegated to
+     */
+    public ClassLoader getClassLoader() {
+        return classLoader;
+    }
+
     @Override
     protected Class<?> findClass(String name) throws ClassNotFoundException {
         return this.classLoader.loadClass(name);
