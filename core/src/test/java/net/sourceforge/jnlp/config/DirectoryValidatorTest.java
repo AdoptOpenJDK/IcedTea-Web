@@ -47,6 +47,7 @@ import java.io.IOException;
 import java.util.Arrays;
 
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assume.assumeFalse;
 
 public class DirectoryValidatorTest extends NoStdOutErrTest{
 
@@ -82,6 +83,7 @@ public class DirectoryValidatorTest extends NoStdOutErrTest{
     @Test
     @WindowsIssue
     public void testMainDirTestExistsAsDirButNotWritable() throws IOException {
+        assumeNotRoot();
         File f = createTempDir();
         assertTrue(f.setWritable(false));
         DirectoryCheckResult result = DirectoryValidator.testDir(f, false, false, true);
@@ -94,6 +96,7 @@ public class DirectoryValidatorTest extends NoStdOutErrTest{
     @Test
     @WindowsIssue
     public void testMainDirTestExistsAsDirButNotReadable() throws IOException {
+        assumeNotRoot();
         File f = createTempDir();
         assertTrue(f.setReadable(false));
         DirectoryCheckResult result = DirectoryValidator.testDir(f, false, false, true);
@@ -132,6 +135,7 @@ public class DirectoryValidatorTest extends NoStdOutErrTest{
     @Test
     @WindowsIssue
     public void testMainDirTestExistsAsDirButNotWritableWithSubdir() throws IOException {
+        assumeNotRoot();
         File f = createTempDir();
         assertTrue(f.setWritable(false));
         DirectoryCheckResult result = DirectoryValidator.testDir(f, false, true, true);
@@ -144,6 +148,7 @@ public class DirectoryValidatorTest extends NoStdOutErrTest{
     @Test
     @WindowsIssue
     public void testMainDirTestExistsAsDirButNotReadableWithSubdir() throws IOException {
+        assumeNotRoot();
         File f = createTempDir();
         f.setReadable(false);
         DirectoryCheckResult result = DirectoryValidator.testDir(f, false, true, true);
@@ -192,6 +197,7 @@ public class DirectoryValidatorTest extends NoStdOutErrTest{
     @Test
     @WindowsIssue
     public void testDirectoryValidator() throws IOException {
+        assumeNotRoot();
         File f1 = createTempDir();
         File f2 = createTempDir();
         DirectoryValidator dv = new DirectoryValidator(Arrays.asList(f1, f2));
@@ -255,6 +261,14 @@ public class DirectoryValidatorTest extends NoStdOutErrTest{
         assertTrue(f4.delete());
 
     }
+
+    /**
+     * Root ignores file permissions, so tests that revoke read/write access cannot work.
+     */
+    private static void assumeNotRoot() {
+        assumeFalse("root ignores file permissions", "root".equals(System.getProperty("user.name")));
+    }
+
 
     private File createTempDir() throws IOException {
         File f1 = File.createTempFile("test", "testMainDirs");
