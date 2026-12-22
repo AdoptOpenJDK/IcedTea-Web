@@ -36,6 +36,7 @@ package net.adoptopenjdk.icedteaweb.client.certificateviewer;
 
 import net.adoptopenjdk.icedteaweb.IcedTeaWebConstants;
 import net.adoptopenjdk.icedteaweb.client.controlpanel.ControlPanel;
+import net.adoptopenjdk.icedteaweb.client.parts.dialogs.KeystoreErrorDialog;
 import net.adoptopenjdk.icedteaweb.client.parts.dialogs.security.SecurityDialog;
 import net.adoptopenjdk.icedteaweb.logging.Logger;
 import net.adoptopenjdk.icedteaweb.logging.LoggerFactory;
@@ -438,8 +439,10 @@ public class CertificatePane extends JPanel {
                     storeKeyStore(ks, currentKeyStoreType);
                     repopulateTables();
                 } catch (Exception ex) {
-                    // TODO: handle exception
                     LOG.error(IcedTeaWebConstants.DEFAULT_ERROR_MESSAGE, ex);
+                    KeystoreErrorDialog.showSaveFailed(parent, keyStore.getPath(), ex);
+                    // the certificate may already be in the in-memory keystore, so go back to what is on disk
+                    repopulateTables();
                 }
             }
         }
@@ -532,6 +535,9 @@ public class CertificatePane extends JPanel {
                 }
             } catch (Exception ex) {
                 LOG.error(IcedTeaWebConstants.DEFAULT_ERROR_MESSAGE, ex);
+                KeystoreErrorDialog.showRemoveFailed(parent, keyStore.getPath(), ex);
+                // the certificate may already be gone from the in-memory keystore, so go back to what is on disk
+                repopulateTables();
             }
 
         }

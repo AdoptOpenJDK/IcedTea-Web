@@ -35,6 +35,7 @@ statement from your version.
 package net.adoptopenjdk.icedteaweb.client.parts.dialogs.security;
 
 import net.adoptopenjdk.icedteaweb.IcedTeaWebConstants;
+import net.adoptopenjdk.icedteaweb.client.parts.dialogs.KeystoreErrorDialog;
 import net.adoptopenjdk.icedteaweb.jdk89access.SunMiscLauncher;
 import net.adoptopenjdk.icedteaweb.logging.Logger;
 import net.adoptopenjdk.icedteaweb.logging.LoggerFactory;
@@ -341,9 +342,8 @@ public class CertWarningPane extends SecurityDialogPanel {
             SecurityUtil.storeKeyStore(ks, keyStoreFile);
             LOG.debug("certificate is now permanently trusted");
         } catch (Exception ex) {
-                    // TODO: Let NetX show a dialog here notifying user
-            // about being unable to add cert to keystore
             LOG.error(IcedTeaWebConstants.DEFAULT_ERROR_MESSAGE, ex);
+            KeystoreErrorDialog.showSaveFailed(this, KeyStores.getKeyStoreLocation(Level.USER, Type.CERTS).getFullPath(), ex);
         }
     }
 

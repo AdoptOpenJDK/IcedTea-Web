@@ -103,7 +103,7 @@ public class CertificateUtils {
      */
     public static void addToKeyStore(final X509Certificate cert, final KeyStore ks)
             throws KeyStoreException {
-        Objects.requireNonNull(ks);
+        Objects.requireNonNull(ks, "The keystore could not be loaded");
 
         LOG.debug("Importing {}", cert.getSubjectX500Principal().getName());
 
