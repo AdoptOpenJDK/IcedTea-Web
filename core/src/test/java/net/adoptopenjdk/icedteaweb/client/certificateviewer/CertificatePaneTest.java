@@ -24,7 +24,9 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.security.KeyStore;
 import java.security.cert.X509Certificate;
+import java.util.ArrayList;
 import java.util.Enumeration;
+import java.util.List;
 
 import static net.adoptopenjdk.icedteaweb.i18n.Translator.R;
 import static net.sourceforge.jnlp.config.ConfigurationConstants.KEY_SECURITY_CHECK_KEYSTORE_INTEGRITY_WITH_PASSWORD;
@@ -32,7 +34,9 @@ import static net.sourceforge.jnlp.config.ConfigurationConstants.KEY_USER_TRUSTE
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertTrue;
 import static org.junit.Assume.assumeFalse;
+import static org.junit.Assume.assumeTrue;
 
 public class CertificatePaneTest {
     @Rule
@@ -126,6 +130,66 @@ public class CertificatePaneTest {
         assertEquals(1, reopened.size());
         assertFalse(reopened.containsAlias("first"));
         assertEquals(second, reopened.getCertificate("second"));
+    }
+
+    @Test(timeout = 20000)
+    public void failedRemovalShowsErrorAndKeepsCertificateListed() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        File file = folder.newFile();
+        KeyStore roots = KeyStore.getInstance("JKS");
+        try (FileInputStream input = new FileInputStream(new File(System.getProperty("java.home"), "lib/security/cacerts"))) {
+            roots.load(input, null);
+        }
+        KeyStore store = KeyStore.getInstance("JKS");
+        store.load(null, null);
+        store.setCertificateEntry("only", roots.getCertificate(roots.aliases().nextElement()));
+        try (FileOutputStream output = new FileOutputStream(file)) {
+            store.store(output, "changeit".toCharArray());
+        }
+        assumeTrue(file.setReadOnly() && !file.canWrite());
+
+        DeploymentConfiguration config = JNLPRuntime.getConfiguration();
+        String oldPath = config.getProperty(KEY_USER_TRUSTED_CA_CERTS);
+        boolean oldHeadless = JNLPRuntime.isHeadless();
+        List<Object> errors = new ArrayList<>();
+        try {
+            config.setProperty(KEY_USER_TRUSTED_CA_CERTS, file.getAbsolutePath());
+            JNLPRuntime.setHeadless(false);
+            SwingUtilities.invokeAndWait(() -> {
+                CertificatePane pane = new CertificatePane(null);
+                JTable table = find(pane.tabbedPane.getComponentAt(0), JTable.class, null);
+                assertEquals(1, table.getRowCount());
+                table.setRowSelectionInterval(0, 0);
+                Timer dialogs = new Timer(50, event -> {
+                    for (Window window : Window.getWindows()) {
+                        if (!(window instanceof JDialog) || !window.isShowing()) {
+                            continue;
+                        }
+                        JOptionPane dialog = find(window, JOptionPane.class, null);
+                        if (dialog == null) {
+                            continue;
+                        }
+                        if (dialog.getMessageType() == JOptionPane.ERROR_MESSAGE) {
+                            errors.add(dialog.getMessage());
+                        }
+                        dialog.setValue(JOptionPane.YES_OPTION);
+                    }
+                });
+                dialogs.start();
+                try {
+                    find(pane, JButton.class, R("CVRemove")).doClick();
+                } finally {
+                    dialogs.stop();
+                }
+                assertEquals(1, table.getRowCount());
+            });
+        } finally {
+            file.setWritable(true);
+            config.setProperty(KEY_USER_TRUSTED_CA_CERTS, oldPath);
+            JNLPRuntime.setHeadless(oldHeadless);
+        }
+        assertEquals(1, errors.size());
+        assertTrue(errors.get(0).toString().contains(file.getName()));
     }
 
     private static <T extends Component> T find(Component component, Class<T> type, String buttonText) {
