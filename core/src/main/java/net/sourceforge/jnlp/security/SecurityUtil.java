@@ -357,7 +357,16 @@ public class SecurityUtil {
         }
     }
 
-    public static void loadKeyStore(KeyStore ks, File f) throws IOException, NoSuchAlgorithmException, CertificateException {
+    public static void loadKeyStore(KeyStore ks, File file) throws IOException, NoSuchAlgorithmException, CertificateException {
+        final File f;
+        if (file != null && file.isFile() && file.length() == 0) {
+            // an empty file (e.g. left behind by a failed first save) holds no keystore, so treat it like a missing one;
+            // storeKeyStore() replaces such a file with a proper keystore on the next save
+            LOG.warn("Keystore file {} is empty; using an empty keystore", file);
+            f = null;
+        } else {
+            f = file;
+        }
         try {
             KeystorePasswordAttempter.INSTANCE.unlockKeystore(
                     new KeystorePasswordAttempter.KeystoreOperation(ks, f) {
