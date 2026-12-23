@@ -120,6 +120,52 @@ public class KeystoreFileTest {
     }
 
     @Test
+    public void loadsEmptyKeystoreFileWithoutPromptingWhenIntegrityCheckIsEnabled() throws Exception {
+        loadsEmptyKeystoreFileWithoutPrompting("true");
+    }
+
+    @Test
+    public void loadsEmptyKeystoreFileWithoutPromptingWhenIntegrityCheckIsDisabled() throws Exception {
+        loadsEmptyKeystoreFileWithoutPrompting("false");
+    }
+
+    private void loadsEmptyKeystoreFileWithoutPrompting(String checkIntegrity) throws Exception {
+        File file = new File(folder.getRoot(), "trusted.certs");
+        assertTrue(file.createNewFile());
+
+        DeploymentConfiguration configuration = JNLPRuntime.getConfiguration();
+        String previousIntegrity = configuration.getProperty(KEY_SECURITY_CHECK_KEYSTORE_INTEGRITY_WITH_PASSWORD);
+        boolean previousIntegrityLocked = configuration.isLocked(KEY_SECURITY_CHECK_KEYSTORE_INTEGRITY_WITH_PASSWORD);
+        int[] prompts = {0};
+        KeyStore loaded = KeyStore.getInstance("JKS");
+        try {
+            configuration.unlock(KEY_SECURITY_CHECK_KEYSTORE_INTEGRITY_WITH_PASSWORD);
+            configuration.setProperty(KEY_SECURITY_CHECK_KEYSTORE_INTEGRITY_WITH_PASSWORD, checkIntegrity);
+            runHeadless(() -> {
+                prompts[0]++;
+                return null;
+            }, () -> {
+                SecurityUtil.loadKeyStore(loaded, file);
+                assertEquals(0, file.length());
+                SecurityUtil.storeKeyStore(loaded, file);
+            });
+        } finally {
+            configuration.setProperty(KEY_SECURITY_CHECK_KEYSTORE_INTEGRITY_WITH_PASSWORD, previousIntegrity);
+            if (previousIntegrityLocked) {
+                configuration.lock(KEY_SECURITY_CHECK_KEYSTORE_INTEGRITY_WITH_PASSWORD);
+            }
+        }
+
+        assertEquals(0, prompts[0]);
+        assertEquals(0, loaded.size());
+        KeyStore reopened = KeyStore.getInstance("JKS");
+        try (FileInputStream input = new FileInputStream(file)) {
+            reopened.load(input, "changeit".toCharArray());
+        }
+        assertEquals(0, reopened.size());
+    }
+
+    @Test
     public void leavesNoFileBehindWhenCreatingKeystoreFails() throws Exception {
         File file = new File(folder.getRoot(), "trusted.certs");
         KeyStore uninitialized = KeyStore.getInstance("JKS");
