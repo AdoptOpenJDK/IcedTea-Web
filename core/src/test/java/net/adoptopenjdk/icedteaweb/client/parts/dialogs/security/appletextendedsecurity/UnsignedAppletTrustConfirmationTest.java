@@ -140,6 +140,29 @@ public class UnsignedAppletTrustConfirmationTest {
         Assert.assertTrue(s.contains(surl1));        
     }
 
+    @Test
+    public void updateAppletActionKeepsArchivesOnReuse() throws Exception {
+        PathsAndFiles.APPLET_TRUST_SETTINGS_USER.getFile().delete(); //clean file to examine later
+        SavedRememberAction action = new SavedRememberAction(ExecuteAppletAction.ALWAYS, "YES");
+        UnsignedAppletTrustConfirmation.updateAppletAction(
+                new DummyJnlpWithTitleAndUrls(url4),
+                action,
+                Boolean.FALSE,
+                UnsignedAppletTrustWarningPanel.class);
+        //null is passed when a remembered action is reused
+        UnsignedAppletTrustConfirmation.updateAppletAction(
+                new DummyJnlpWithTitleAndUrls(url4),
+                action,
+                null,
+                UnsignedAppletTrustWarningPanel.class);
+        String s = FileUtils.loadFileAsUtf8String(PathsAndFiles.APPLET_TRUST_SETTINGS_USER.getFile());
+        Assert.assertTrue(s.contains(url41+url42));
+        Assert.assertNotNull(UnsignedAppletTrustConfirmation.getStoredEntry(
+                new DummyJnlpWithTitleAndUrls(url4), UnsignedAppletTrustWarningPanel.class));
+        Assert.assertNull(UnsignedAppletTrustConfirmation.getStoredEntry(
+                new DummyJnlpWithTitleAndUrls(new URL(url41+"other.jar")), UnsignedAppletTrustWarningPanel.class));
+    }
+
 
     @Test
     public void testToRelativePaths() throws Exception {
