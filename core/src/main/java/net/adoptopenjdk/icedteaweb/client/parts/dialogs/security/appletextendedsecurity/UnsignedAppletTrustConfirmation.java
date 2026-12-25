@@ -164,8 +164,8 @@ public class UnsignedAppletTrustConfirmation {
                 if (rememberForCodeBase != null) {
                     oldEntry.setDocumentBase(documentbaseRegex);
                     oldEntry.setCodeBase(codebaseRegex);
+                    oldEntry.setArchives(archiveMatches);
                 }
-                oldEntry.setArchives(archiveMatches);
                 userActionStorage.update(oldEntry);
                 return;
             }
