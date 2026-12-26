@@ -17,6 +17,7 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.lang.reflect.InvocationTargetException;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLConnection;
@@ -25,7 +26,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.jar.JarOutputStream;
-import java.util.jar.Pack200;
 import java.util.zip.GZIPInputStream;
 
 import net.sourceforge.jnlp.DownloadOptions;
@@ -42,12 +42,28 @@ import net.sourceforge.jnlp.util.logging.OutputController;
 
 public class ResourceDownloader implements Runnable {
 
+    /** java.util.jar.Pack200, or null as of Java 14, which removed it */
+    private static final Class<?> PACK200 = findPack200();
+    private static final String ACCEPT_ENCODING = isPack200Available() ? "pack200-gzip, gzip" : "gzip";
+
     private final Resource resource;
     private final Object lock;
 
     public ResourceDownloader(Resource resource, Object lock) {
         this.resource = resource;
         this.lock = lock;
+    }
+
+    private static Class<?> findPack200() {
+        try {
+            return Class.forName("java.util.jar.Pack200");
+        } catch (ClassNotFoundException ex) {
+            return null;
+        }
+    }
+
+    static boolean isPack200Available() {
+        return PACK200 != null;
     }
 
     static int getUrlResponseCode(URL url, Map<String, String> requestProperties, ResourceTracker.RequestMethods requestMethod) throws IOException {
@@ -151,7 +167,7 @@ public class ResourceDownloader implements Runnable {
         try {
             resource.setDownloadLocation(location.URL);
             URLConnection connection = ConnectionFactory.getConnectionFactory().openConnection(location.URL); // this won't change so should be okay not-synchronized
-            connection.addRequestProperty("Accept-Encoding", "pack200-gzip, gzip");
+            connection.addRequestProperty("Accept-Encoding", ACCEPT_ENCODING);
 
             File localFile = null;
             if (resource.getRequestVersion() == resource.getDownloadVersion()) {
@@ -293,7 +309,7 @@ public class ResourceDownloader implements Runnable {
                 URL url = urls.get(i);
                 try {
                     Map<String, String> requestProperties = new HashMap<>();
-                    requestProperties.put("Accept-Encoding", "pack200-gzip, gzip");
+                    requestProperties.put("Accept-Encoding", ACCEPT_ENCODING);
 
                     UrlRequestResult response = getUrlResponseCodeWithRedirectonResult(url, requestProperties, requestMethod);
                     if (response.result == 511) {
@@ -390,7 +406,7 @@ public class ResourceDownloader implements Runnable {
 
     private URLConnection getDownloadConnection(URL location) throws IOException {
         URLConnection con = ConnectionFactory.getConnectionFactory().openConnection(location);
-        con.addRequestProperty("Accept-Encoding", "pack200-gzip, gzip");
+        con.addRequestProperty("Accept-Encoding", ACCEPT_ENCODING);
         con.connect();
         return con;
     }
@@ -504,6 +520,9 @@ public class ResourceDownloader implements Runnable {
     }
 
     private void uncompressPackGz(URL compressedLocation, URL uncompressedLocation, Version version) throws IOException {
+        if (!isPack200Available()) {
+            throw new UnsupportedOperationException("Pack200 compression is no longer supported, cannot unpack " + compressedLocation);
+        }
         OutputController.getLogger().log(OutputController.Level.ERROR_DEBUG, "Extracting packgz: " + compressedLocation + " to " + uncompressedLocation);
 
         try (GZIPInputStream gzInputStream = new GZIPInputStream(new FileInputStream(CacheUtil
@@ -513,11 +532,27 @@ public class ResourceDownloader implements Runnable {
             JarOutputStream outputStream = new JarOutputStream(new FileOutputStream(CacheUtil
                     .getCacheFile(uncompressedLocation, version)));
 
-            Pack200.Unpacker unpacker = Pack200.newUnpacker();
-            unpacker.unpack(inputStream, outputStream);
+            unpack200(inputStream, outputStream);
 
             outputStream.close();
             inputStream.close();
+        }
+    }
+
+    /**
+     * Calls Pack200.newUnpacker().unpack(in, out) by reflection, so that this
+     * class can be compiled and loaded without Pack200.
+     */
+    private static void unpack200(InputStream in, JarOutputStream out) throws IOException {
+        try {
+            Object unpacker = PACK200.getMethod("newUnpacker").invoke(null);
+            Class.forName("java.util.jar.Pack200$Unpacker")
+                    .getMethod("unpack", InputStream.class, JarOutputStream.class)
+                    .invoke(unpacker, in, out);
+        } catch (InvocationTargetException ex) {
+            throw new IOException("Unpacking with Pack200 failed", ex.getCause());
+        } catch (ReflectiveOperationException ex) {
+            throw new IOException("Pack200 can not be used", ex);
         }
     }
 

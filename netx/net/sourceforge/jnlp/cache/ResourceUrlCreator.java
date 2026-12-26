@@ -39,6 +39,7 @@ package net.sourceforge.jnlp.cache;
 import java.net.MalformedURLException;
 import java.net.URL;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.LinkedList;
 import java.util.List;
 
@@ -112,6 +113,10 @@ public class ResourceUrlCreator {
                     }
                 }
             }
+        }
+        if (!ResourceDownloader.isPack200Available()) {
+            // .pack.gz files can not be unpacked, so try all other urls first (the sort is stable)
+            Collections.sort(urls, Comparator.comparing((URL u) -> u.getPath().endsWith(".pack.gz")));
         }
         return urls;
     }
