@@ -7,6 +7,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.io.PrintStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
@@ -16,11 +17,11 @@ import java.util.HashMap;
 import java.util.jar.Attributes;
 import java.util.jar.JarOutputStream;
 import java.util.jar.Manifest;
-import java.util.jar.Pack200;
 import java.util.zip.GZIPOutputStream;
 
 import org.junit.AfterClass;
 import org.junit.Assert;
+import org.junit.Assume;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
@@ -356,7 +357,7 @@ public class ResourceDownloaderTest extends NoStdOutErrTest {
     }
 
     @Test
-    public void testDownloadPackGzResource() throws IOException {
+    public void testDownloadPackGzResource() throws Exception {
         String expected = "1.2";
 
         setupPackGzFile("download-packgz", expected);
@@ -402,7 +403,7 @@ public class ResourceDownloaderTest extends NoStdOutErrTest {
     }
 
     @Test
-    public void testDownloadVersionedPackGzResource() throws IOException {
+    public void testDownloadVersionedPackGzResource() throws Exception {
         String expected = "1.2";
 
         setupPackGzFile("download-packgz__V1.0", expected);
@@ -459,7 +460,8 @@ public class ResourceDownloaderTest extends NoStdOutErrTest {
         assertTrue(resource.hasFlags(EnumSet.of(Resource.Status.ERROR)));
     }
 
-    private void setupPackGzFile(String fileName, String version) throws IOException {
+    private void setupPackGzFile(String fileName, String version) throws Exception {
+        Assume.assumeTrue("Pack200 was removed in Java 14", ResourceDownloader.isPack200Available());
         File downloadDir = downloadServer.getDir();
 
         File orig = new File(downloadDir, fileName + ".jar");
@@ -474,8 +476,10 @@ public class ResourceDownloaderTest extends NoStdOutErrTest {
 
         JarFile jarFile = new JarFile(orig.getAbsolutePath());
         FileOutputStream fos = new FileOutputStream(pack);
-        Pack200.Packer p = Pack200.newPacker();
-        p.pack(jarFile, fos);
+        Object packer = Class.forName("java.util.jar.Pack200").getMethod("newPacker").invoke(null);
+        Class.forName("java.util.jar.Pack200$Packer")
+                .getMethod("pack", java.util.jar.JarFile.class, OutputStream.class)
+                .invoke(packer, jarFile, fos);
         fos.close();
 
         File packgz = new File(downloadDir, fileName + ".jar.pack.gz");

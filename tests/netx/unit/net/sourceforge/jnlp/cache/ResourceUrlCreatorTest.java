@@ -4,6 +4,9 @@ import static org.junit.Assert.assertEquals;
 
 import java.net.MalformedURLException;
 import java.net.URL;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.List;
 
 import net.sourceforge.jnlp.DownloadOptions;
 import net.sourceforge.jnlp.Version;
@@ -48,6 +51,17 @@ public class ResourceUrlCreatorTest extends NoStdOutErrTest{
     public void testPackEncode() throws MalformedURLException {
         URL result = getResultUrl("http://example.com/packEncode.jar", VERSION_11, true, false);
         assertEquals("http://example.com/packEncode.jar.pack.gz", result.toString());
+    }
+
+    @Test
+    public void testPackedUrlIsPreferredOnlyWithPack200() throws MalformedURLException {
+        // explicit port, so that no https urls are added
+        URL jar = new URL("http://example.com:8080/packOrder.jar");
+        URL packed = new URL("http://example.com:8080/packOrder.jar.pack.gz");
+        Resource resource = Resource.getResource(jar, null, null);
+        List<URL> urls = new ResourceUrlCreator(resource, new DownloadOptions(true, false)).getUrls();
+        assertEquals(new HashSet<>(Arrays.asList(jar, packed)), new HashSet<>(urls));
+        assertEquals(ResourceDownloader.isPack200Available() ? packed : jar, urls.get(0));
     }
 
     @Test
