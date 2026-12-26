@@ -37,10 +37,8 @@ exception statement from your version.
 
 package net.sourceforge.jnlp.util.docprovider.formatters.formatters;
 
-import java.text.Format;
 import java.text.SimpleDateFormat;
 import java.util.Calendar;
-import java.util.Date;
 import net.sourceforge.jnlp.util.docprovider.TextsProvider;
 
 public class ManFormatter extends ReplacingTextFormatter {
@@ -108,7 +106,7 @@ public class ManFormatter extends ReplacingTextFormatter {
 
     @Override
     public String getHeaders(String id, String encoding) {
-        return ".TH " + id + " 1 \"" + getManPageDate(true) + "\"" + " \"" + TextsProvider.ITW + " " + getVersion() + "\"" + PlainTextFormatter.getLineSeparator();
+        return ".TH " + id + " 1 \"" + getManPageDate(getDocumentationDate(), true) + "\"" + " \"" + TextsProvider.ITW + " " + getVersion() + "\"" + PlainTextFormatter.getLineSeparator();
     }
 
     @Override
@@ -116,16 +114,14 @@ public class ManFormatter extends ReplacingTextFormatter {
         return "";
     }
 
-    private String getManPageDate(boolean localize) {
-        Date now = new Date();
-        Calendar c = Calendar.getInstance();
-        c.setTime(now);
+    String getManPageDate(Calendar c, boolean localize) {
         int day = c.get(Calendar.DAY_OF_MONTH);
         int year = c.get(Calendar.YEAR);
         String month;
         if (localize) {
-            Format formatter = new SimpleDateFormat("MMM");
-            month = formatter.format(now);
+            SimpleDateFormat formatter = new SimpleDateFormat("MMM");
+            formatter.setTimeZone(c.getTimeZone());
+            month = formatter.format(c.getTime());
         } else {
             month = getUnlocallizedMonth(c.get(Calendar.MONTH));;
         }

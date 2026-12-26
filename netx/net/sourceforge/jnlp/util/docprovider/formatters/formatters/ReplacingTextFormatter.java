@@ -37,6 +37,9 @@ exception statement from your version.
 
 package net.sourceforge.jnlp.util.docprovider.formatters.formatters;
 
+import java.util.Calendar;
+import java.util.TimeZone;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import net.sourceforge.jnlp.runtime.Boot;
@@ -88,6 +91,29 @@ public abstract class ReplacingTextFormatter implements Formatter {
         } else {
             return Boot.version;
         }
+    }
+
+    /**
+     * Returns the date to be written into the documentation. This is the
+     * current time, unless the environment variable SOURCE_DATE_EPOCH is set to
+     * get reproducible builds. In this case its value is used in UTC, thus the
+     * result does not depend on the time zone of the build system, see
+     * SOURCE_DATE_EPOCH specification at
+     * https://reproducible-builds.org/specs/source-date-epoch/
+     *
+     * @return the date including the time zone to format it with
+     */
+    protected static Calendar getDocumentationDate() {
+        return getDocumentationDate(System.getenv("SOURCE_DATE_EPOCH"));
+    }
+
+    static Calendar getDocumentationDate(String sourceDateEpoch) {
+        if (sourceDateEpoch == null) {
+            return Calendar.getInstance();
+        }
+        Calendar date = Calendar.getInstance(TimeZone.getTimeZone("UTC"));
+        date.setTimeInMillis(TimeUnit.SECONDS.toMillis(Long.parseLong(sourceDateEpoch)));
+        return date;
     }
 
     @Override

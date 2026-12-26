@@ -36,11 +36,11 @@ exception statement from your version.
  */
 package net.sourceforge.jnlp.util.docprovider.formatters.formatters;
 
-import java.util.Date;
+import java.text.DateFormat;
+import java.util.Calendar;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
-import net.sourceforge.jnlp.runtime.JNLPRuntime;
 
 public class HtmlFormatter extends ReplacingTextFormatter {
 
@@ -102,7 +102,7 @@ public class HtmlFormatter extends ReplacingTextFormatter {
                 + "    <meta http-equiv=\"content-type\" content=\"application/xhtml+xml; charset=" + encoding + "\" />\n"
                 + "  </head>\n"
                 + "  <body>\n"
-                + "    <H5  align=\"right\">" + id + ": " + getVersion() + ", " + JNLPRuntime.getLocalisedTimeStamp(new Date()) + "</H5>";
+                + "    <H5  align=\"right\">" + id + ": " + getVersion() + ", " + getHtmlDate(getDocumentationDate()) + "</H5>";
     }
 
     @Override
@@ -198,6 +198,12 @@ public class HtmlFormatter extends ReplacingTextFormatter {
         String replaceLt = s.replaceAll("<", lT);
         String replaceLtGt = replaceLt.replaceAll(">", gT);
         return replaceLtGt;
+    }
+
+    String getHtmlDate(Calendar c) {
+        DateFormat formatter = DateFormat.getInstance();
+        formatter.setTimeZone(c.getTimeZone());
+        return formatter.format(c.getTime());
     }
 
     private static String antiSpam(String adress) {
