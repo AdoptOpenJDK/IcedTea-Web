@@ -2078,7 +2078,9 @@ public class JNLPClassLoader extends URLClassLoader {
     private void merge(JNLPClassLoader extLoader) {
 
         try {
-            System.getSecurityManager().checkPermission(new AllPermission());
+            if (System.getSecurityManager() != null) {
+                System.getSecurityManager().checkPermission(new AllPermission());
+            }
         } catch (SecurityException se) {
             throw new SecurityException("JNLPClassLoader() may only be called from trusted sources!");
         }
