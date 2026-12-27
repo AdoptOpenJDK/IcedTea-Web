@@ -16,6 +16,8 @@
 package net.sourceforge.jnlp.runtime;
 
 import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
 import java.net.URL;
 import java.security.AccessController;
 import java.security.PrivilegedAction;
@@ -23,6 +25,7 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.jar.Manifest;
 import javax.swing.UIManager;
 import net.sourceforge.jnlp.LaunchException;
 import net.sourceforge.jnlp.OptionsDefinitions;
@@ -64,8 +67,8 @@ public final class Boot implements PrivilegedAction<Void> {
 
     // todo: decide whether a spawned netx (external launch)
     // should inherit the same options as this instance (store argv?)
-    public static final String name = Boot.class.getPackage().getImplementationTitle();
-    public static final String version = Boot.class.getPackage().getImplementationVersion();
+    public static final String name = getFromManifest(Boot.class.getPackage().getImplementationTitle(), "Implementation-Title");
+    public static final String version = getFromManifest(Boot.class.getPackage().getImplementationVersion(), "Implementation-Version");
 
     private static final String nameAndVersion = name + " " + version;
 
@@ -389,4 +392,17 @@ public final class Boot implements PrivilegedAction<Void> {
         return ParserSettings.setGlobalParserSettingsFromOptionParser(optionParser);
     }
 
+    // --patch-module (Java 9+): the JDK does not read the manifest for packages of named modules
+    private static String getFromManifest(String value, String attribute) {
+        if (value == null) {
+            String url = Boot.class.getResource("Boot.class").toString();
+            String jar = url.substring(0, url.lastIndexOf('!') + 1);
+            try (InputStream manifest = new URL(jar + "/META-INF/MANIFEST.MF").openStream()) {
+                return new Manifest(manifest).getMainAttributes().getValue(attribute);
+            } catch (IOException e) {
+                // not started from a JAR file
+            }
+        }
+        return value;
+    }
 }
