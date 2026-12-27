@@ -420,9 +420,9 @@ if WINDOWS_OR_INCLUDE_BATS
 	${INSTALL_PROGRAM} launcher.build/$(policyeditor).bat $(DESTDIR)$(bindir)
 endif
 endif
-	${INSTALL_DATA} $(TOP_BUILD_DIR)/completion/itweb-settings.bash $(BASH_CMPL_DEST_DIR)/
-	${INSTALL_DATA} $(TOP_BUILD_DIR)/completion/javaws.bash $(BASH_CMPL_DEST_DIR)/
-	${INSTALL_DATA} $(TOP_BUILD_DIR)/completion/policyeditor.bash $(BASH_CMPL_DEST_DIR)/
+	${INSTALL_DATA} $(TOP_BUILD_DIR)/completion/itweb-settings.bash $(BASH_CMPL_DEST_DIR)/itweb-settings
+	${INSTALL_DATA} $(TOP_BUILD_DIR)/completion/javaws.bash $(BASH_CMPL_DEST_DIR)/javaws
+	${INSTALL_DATA} $(TOP_BUILD_DIR)/completion/policyeditor.bash $(BASH_CMPL_DEST_DIR)/policyeditor
 
 # all generated manpages are installed in swarm
 # all windows depndences are copied for windows build, and known one are copied/removed as necessary
@@ -586,9 +586,9 @@ uninstall-linux-only:
 	rm -f $(DESTDIR)$(bindir)/$(javaws).sh
 	rm -f $(DESTDIR)$(bindir)/$(itweb_settings).sh
 	rm -f $(DESTDIR)$(bindir)/$(policyeditor).sh
-	rm -f $(BASH_CMPL_DEST_DIR)/itweb-settings.bash
-	rm -f $(BASH_CMPL_DEST_DIR)/javaws.bash
-	rm -f $(BASH_CMPL_DEST_DIR)/policyeditor.bash
+	rm -f $(BASH_CMPL_DEST_DIR)/itweb-settings.bash $(BASH_CMPL_DEST_DIR)/itweb-settings
+	rm -f $(BASH_CMPL_DEST_DIR)/javaws.bash $(BASH_CMPL_DEST_DIR)/javaws
+	rm -f $(BASH_CMPL_DEST_DIR)/policyeditor.bash $(BASH_CMPL_DEST_DIR)/policyeditor
 
 uninstall-local: uninstall-linux-only
 	rm -f $(DESTDIR)$(PLUGIN_JAR)
