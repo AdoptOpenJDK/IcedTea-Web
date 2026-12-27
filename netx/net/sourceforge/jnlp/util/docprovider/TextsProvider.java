@@ -70,6 +70,7 @@ import net.sourceforge.jnlp.util.docprovider.formatters.formatters.ReplacingText
 public abstract class TextsProvider {
     
     private static File authorFileFromUserInput = null;
+    private static boolean includePlugin = true;
 
     private final String encoding;
     private final Formatter formatter;
@@ -289,7 +290,9 @@ public abstract class TextsProvider {
         StringBuilder sb = new StringBuilder();
         sb.append(getFormatter().getSeeAlso(ITW));
         sb.append(getFormatter().getSeeAlso(JAVAWS));
-        sb.append(getFormatter().getSeeAlso(ITW_PLUGIN));
+        if (includePlugin) {
+            sb.append(getFormatter().getSeeAlso(ITW_PLUGIN));
+        }
         sb.append(getFormatter().getSeeAlso(ITWEB_SETTINGS));
         sb.append(getFormatter().getSeeAlso(POLICY_EDITOR));
         sb.append(getFormatter().getSeeAlso("policytool"));
@@ -395,6 +398,9 @@ public abstract class TextsProvider {
     }
 
     public void writeToDir(File dir) throws IOException {
+        if (!includePlugin && getId().equals(ITW_PLUGIN)) {
+            return;
+        }
         writeToFile(new File(dir, getId() + getFormatter().getFileSuffix()));
 
     }
@@ -417,6 +423,7 @@ public abstract class TextsProvider {
             System.out.println("                                            - maxLineWidth is in <5," + Integer.MAX_VALUE + ">");
             System.out.println("to generate informations about authors from a file, use argument '-authorFile' with path to AUTHORS file located in icedtea-web."
                     + "\n eg. -authorFile=/home/user/icedtea-web/AUTHORS");
+            System.out.println("to skip generating the documentation of the plugin, use argument '-noPlugin'");
         } else {
             List<String> argsList = new ArrayList<>();
             argsList.addAll(Arrays.asList(args));
@@ -430,6 +437,7 @@ public abstract class TextsProvider {
                     break;
                 }
             }
+            includePlugin = !argsList.remove("-noPlugin");
             ReplacingTextFormatter.backupVersion = argsList.get(argsList.size() - 1);
             boolean expand = Boolean.valueOf(argsList.get(argsList.size() - 2));
             switch (argsList.get(0)) {
