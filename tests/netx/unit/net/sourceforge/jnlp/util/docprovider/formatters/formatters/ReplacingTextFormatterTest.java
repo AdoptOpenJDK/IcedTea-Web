@@ -36,6 +36,8 @@
  */
 package net.sourceforge.jnlp.util.docprovider.formatters.formatters;
 
+import java.util.Calendar;
+import java.util.TimeZone;
 import org.junit.Assert;
 import org.junit.Test;
 
@@ -164,5 +166,40 @@ public class ReplacingTextFormatterTest {
         Assert.assertFalse(s.contains("CLOSE"));
         Assert.assertTrue(s.contains("OPEN"));
     }   
+
+    @Test
+    public void sourceDateEpochDoesNotDependOnTimeZone() {
+        TimeZone backup = TimeZone.getDefault();
+        try {
+            TimeZone.setDefault(TimeZone.getTimeZone("UTC"));
+            Calendar expected = Calendar.getInstance();
+            expected.setTimeInMillis(1287446400000L); // 2010-10-19 00:00:00 UTC
+            String expectedHtmlDate = new HtmlFormatter().getHtmlDate(expected);
+            String expectedManDate = new ManFormatter().getManPageDate(expected, true);
+
+            // still the previous day in this time zone
+            TimeZone.setDefault(TimeZone.getTimeZone("America/New_York"));
+            Calendar c = ReplacingTextFormatter.getDocumentationDate("1287446400");
+            Assert.assertEquals("19 Oct 2010", new ManFormatter().getManPageDate(c, false));
+            Assert.assertEquals(expectedManDate, new ManFormatter().getManPageDate(c, true));
+            Assert.assertEquals(expectedHtmlDate, new HtmlFormatter().getHtmlDate(c));
+        } finally {
+            TimeZone.setDefault(backup);
+        }
+    }
+
+    @Test
+    public void currentTimeWithoutSourceDateEpoch() {
+        long before = System.currentTimeMillis();
+        Calendar c = ReplacingTextFormatter.getDocumentationDate(null);
+        long after = System.currentTimeMillis();
+        Assert.assertTrue(before <= c.getTimeInMillis() && c.getTimeInMillis() <= after);
+        Assert.assertEquals(TimeZone.getDefault(), c.getTimeZone());
+    }
+
+    @Test(expected = NumberFormatException.class)
+    public void malformedSourceDateEpoch() {
+        ReplacingTextFormatter.getDocumentationDate("2010-10-19");
+    }
 
 }
