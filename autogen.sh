@@ -106,7 +106,7 @@ for ACLOCAL in aclocal aclocal-1.10; do
         ACLOCAL_VERSION=`${ACLOCAL} --version | head -1 | sed 's/^[^0-9]*\([0-9.][0-9.]*\).*/\1/'`
 #        echo ${ACLOCAL_VERSION}
         case ${ACLOCAL_VERSION} in
-            1.9.[6-9] | 1.1[0-9]* )
+            1.9.[6-9] | 1.1[0-9]* | 1.2[0-9]* )
                 HAVE_ACLOCAL=true
                 break;
                 ;;
@@ -123,7 +123,7 @@ for AUTOMAKE in automake automake-1.10; do
         AUTOMAKE_VERSION=`${AUTOMAKE} --version | head -1 | sed 's/^[^0-9]*\([0-9.][0-9.]*\).*/\1/'`
 #        echo ${AUTOMAKE_VERSION}
         case ${AUTOMAKE_VERSION} in
-            1.9.[6-9] | 1.1[0-9]* )
+            1.9.[6-9] | 1.1[0-9]* | 1.2[0-9]* )
                 HAVE_AUTOMAKE=true
                 break;
                 ;;
