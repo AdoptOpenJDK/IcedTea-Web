@@ -287,7 +287,7 @@ if ENABLE_DOCS
 JAVADOC_OPTS=-use -keywords -encoding UTF-8 -splitIndex \
  -bottom '<font size="-1"> <a href="http://icedtea.classpath.org/bugzilla">Submit a bug or feature</a></font>'
 if HAVE_JAVA9
-JAVADOC_OPTS+=-source $(IT_LANGUAGE_SOURCE_VERSION) --ignore-source-errors
+JAVADOC_OPTS+=-source $(IT_LANGUAGE_SOURCE_VERSION)
 endif
 if JAVADOC_SUPPORTS_J_OPTIONS
 JAVADOC_MEM_OPTS=-J-Xmx1024m -J-Xms128m
@@ -1181,21 +1181,29 @@ clean-docs: clean-netx-docs clean-plugin-docs
 	fi
 	rm -f stamps/docs.stamp
 
-stamps/netx-docs.stamp:
+# only the files which are compiled as well, the others may not have their dependencies
+netx-docs-source-files.txt: netx-source-files.txt
+	for pkg in $(NETX_PKGS) ; \
+	do \
+	  grep "^$(NETX_SRCDIR)/`echo $$pkg | tr . /`/[^/]*\.java$$" netx-source-files.txt ; \
+	done > $@
+
+stamps/netx-docs.stamp: netx-docs-source-files.txt stamps/netx.stamp
 if ENABLE_DOCS
 	$(SYSTEM_JDK_DIR)/bin/javadoc $(JAVADOC_MEM_OPTS) $(JAVADOC_OPTS) \
-	 -d ${TOP_BUILD_DIR}/docs/netx -sourcepath $(NETX_SRCDIR) \
+	 -d ${TOP_BUILD_DIR}/docs/netx \
 	 -doctitle 'IcedTea-Web: NetX API Specification' \
 	 -windowtitle 'IcedTea-Web: NetX ' \
 	 -header '<strong>IcedTea-Web<br/>NetX</strong>' \
-	 $(call composeclasspath, $(MSLINKS_JAR) $(TAGSOUP_JAR) $(RHINO_JAR)) \
-	 $(NETX_PKGS)
+	 $(call composeclasspath, $(NETX_DIR) $(MSLINKS_JAR) $(TAGSOUP_JAR) $(RHINO_JAR)) \
+	 @netx-docs-source-files.txt
 endif
 	mkdir -p stamps
 	touch stamps/netx-docs.stamp
 
 clean-netx-docs:
 	rm -rf ${TOP_BUILD_DIR}/docs/netx
+	rm -f netx-docs-source-files.txt
 	rm -f stamps/netx-docs.stamp
 
 stamps/plugin-docs.stamp:
