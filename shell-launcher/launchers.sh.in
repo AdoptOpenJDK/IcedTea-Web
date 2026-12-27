@@ -188,8 +188,11 @@ k=$((k+1))
 COMMAND[k]="-Dicedtea-web.bin.location=${BINARY_LOCATION}"
 k=$((k+1))
 
-COMMAND[k]="-Djava.security.manager"
-k=$((k+1))
+# Java 18 to 23 allow the security manager only with this option, 24 and later refuse to start with it
+if [ "$version" -ge "18" ] && [ "$version" -le "23" ]; then
+  COMMAND[k]="-Djava.security.manager=allow"
+  k=$((k+1))
+fi
 
 COMMAND[k]="${CLASSNAME}"
 k=$((k+1))
