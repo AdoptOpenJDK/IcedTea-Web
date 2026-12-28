@@ -154,6 +154,12 @@ for /f "tokens=*" %%a in ('"%JAVA%" -version 2^>^&1 1^>con:') do (
 if %fullversion% GEQ 9 (
   set "MODULAR_JDK=YES"
 )
+
+rem Java 18 to 23 allow the security manager only with this option, 24 and later refuse to start with it
+set "SECURITY_MANAGER="
+if %fullversion% GEQ 18 if %fullversion% LEQ 23 (
+  set "SECURITY_MANAGER=-Djava.security.manager=allow"
+)
 set "_versionLine=" & set "_unquoted=" & set "fullversion="
 
 set "MODULAR_ARGS="
@@ -219,7 +225,7 @@ if "%SPLASH%" == "true" (
   set "SPLASH="
 )
 
-"%JAVA%" %SPLASH% "%LAUNCHER_BOOTCLASSPATH%" %LAUNCHER_FLAGS% %MODULAR_ARGS% %JAVAWS_J_OPTIONS% %JAVA_ARGS% -classpath "%CP%" "-Dicedtea-web.bin.name=%PROGRAM_NAME%" "-Dicedtea-web.bin.location=%BINARY_LOCATION%" %NATIVE_DEBUG% "%MAIN_CLASS%" %ARGS%
+"%JAVA%" %SPLASH% "%LAUNCHER_BOOTCLASSPATH%" %LAUNCHER_FLAGS% %MODULAR_ARGS% %JAVAWS_J_OPTIONS% %JAVA_ARGS% -classpath "%CP%" "-Dicedtea-web.bin.name=%PROGRAM_NAME%" "-Dicedtea-web.bin.location=%BINARY_LOCATION%" %SECURITY_MANAGER% %NATIVE_DEBUG% "%MAIN_CLASS%" %ARGS%
 
 SET "errno=%ERRORLEVEL%"
 

@@ -200,7 +200,8 @@ fn compose_arguments(java_dir: &std::path::PathBuf, original_args: &std::vec::Ve
         native_debug_config = String::from("");
     }
 
-    if is_modular_jdk(os, &java_dir) {
+    let version = jdk_version(os, &java_dir);
+    if is_modular_jdk(os, version) {
         all_args.push(resolve_argsfile(os));
     }
     all_args.push(bootcp);
@@ -208,6 +209,10 @@ fn compose_arguments(java_dir: &std::path::PathBuf, original_args: &std::vec::Ve
     all_args.push(cp);
     all_args.push(bin_name);
     all_args.push(bin_location);
+    // Java 18 to 23 allow the security manager only with this option, 24 and later refuse to start with it
+    if version >= 18 && version <= 23 {
+        all_args.push(String::from("-Djava.security.manager=allow"));
+    }
     if native_debug {
         all_args.push(native_debug_toggle);
         all_args.push(native_debug_config);
@@ -219,8 +224,8 @@ fn compose_arguments(java_dir: &std::path::PathBuf, original_args: &std::vec::Ve
     all_args
 }
 
-fn is_modular_jdk(os: &os_access::Os, jre_dir: &std::path::PathBuf) -> bool {
-    if jdk_version(os, jre_dir) > 8 {
+fn is_modular_jdk(os: &os_access::Os, version: i32) -> bool {
+    if version > 8 {
         os.log("itw-rust-debug: modular jdk");
         true
     } else {
@@ -247,9 +252,8 @@ fn jdk_version(os: &os_access::Os, jre_dir: &std::path::PathBuf) -> i32 {
                         os.log("itw-rust-debug: detected jdk 8");
                         return 8
                     } else {
-                        //currently this serves only to determine module/non modular jdk
                         os.log("itw-rust-debug: detected jdk 9 or up");
-                        return 9
+                        return parse_modular_jdk_version(line)
                     }
                 }
             }
@@ -261,6 +265,13 @@ fn jdk_version(os: &os_access::Os, jre_dir: &std::path::PathBuf) -> i32 {
             return 8
         }
     }
+}
+
+// returns the major version, eg. 17 for "17.0.13" and 26 for "26-ea", but at least 9
+fn parse_modular_jdk_version(line: &str) -> i32 {
+    let quoted = line.split('"').nth(1).unwrap_or("");
+    let major = quoted.split(|c: char| !c.is_digit(10)).next().unwrap_or("");
+    std::cmp::max(9, major.parse().unwrap_or(9))
 }
 
 fn resolve_argsfile(os: &os_access::Os) -> String {
@@ -470,6 +481,14 @@ pub mod tests_main {
         assert_eq!(super::clean_param(String::from("test-")), String::from("test-"));
         assert_eq!(super::clean_param(String::from("-test-")), String::from("-test-"));
         assert_eq!(super::clean_param(String::from("verbose")), String::from("verbose"));
+    }
+
+    #[test]
+    fn parse_modular_jdk_version_test() {
+        assert_eq!(super::parse_modular_jdk_version("openjdk version \"11.0.25\" 2024-10-15"), 11);
+        assert_eq!(super::parse_modular_jdk_version("openjdk version \"25\" 2025-09-16"), 25);
+        assert_eq!(super::parse_modular_jdk_version("openjdk version \"26-ea\" 2026-03-17"), 26);
+        assert_eq!(super::parse_modular_jdk_version("openjdk version"), 9);
     }
 
     #[test]
