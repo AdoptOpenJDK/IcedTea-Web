@@ -45,6 +45,7 @@ import net.adoptopenjdk.icedteaweb.xmlparser.XmlNode;
 import net.adoptopenjdk.icedteaweb.xmlparser.XmlParserFactory;
 import net.sourceforge.jnlp.runtime.ApplicationInstance;
 import net.sourceforge.jnlp.runtime.JNLPRuntime;
+import net.sourceforge.jnlp.runtime.JvmRuntimeSupport;
 import net.sourceforge.jnlp.util.UrlUtils;
 import sun.net.www.protocol.http.HttpURLConnection;
 
@@ -828,18 +829,9 @@ public class JNLPFile {
      */
     public DownloadOptions getDownloadOptions() {
         final ResourcesDesc desc = getResources();
-        final boolean usePack = parseBoolean(desc.getPropertiesMap().get("jnlp.packEnabled")) && packIsSupportedByCurrentJvm();
+        final boolean usePack = parseBoolean(desc.getPropertiesMap().get("jnlp.packEnabled")) && JvmRuntimeSupport.isPack200Supported();
         final boolean useVersion = parseBoolean(desc.getPropertiesMap().get("jnlp.versionEnabled"));
         return new DownloadOptions(usePack, useVersion);
-    }
-
-    private boolean packIsSupportedByCurrentJvm() {
-        try {
-            final Class<?> c = ClassLoader.getSystemClassLoader().loadClass("java.util.jar.Pack200");
-            return  c != null;
-        } catch (Exception | Error e) {
-            return false;
-        }
     }
 
     /**
