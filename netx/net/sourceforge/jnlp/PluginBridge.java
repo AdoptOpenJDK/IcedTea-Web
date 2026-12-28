@@ -39,6 +39,7 @@ import java.util.Set;
 import net.sourceforge.jnlp.SecurityDesc.RequestedPermissionLevel;
 import net.sourceforge.jnlp.cache.UpdatePolicy;
 import net.sourceforge.jnlp.runtime.JNLPRuntime;
+import net.sourceforge.jnlp.runtime.JvmRuntimeSupport;
 import net.sourceforge.jnlp.util.StreamUtils;
 import net.sourceforge.jnlp.util.UrlUtils;
 import net.sourceforge.jnlp.util.logging.OutputController;
@@ -291,7 +292,7 @@ public final class PluginBridge extends JNLPFile {
      */
     @Override
     public DownloadOptions getDownloadOptions() {
-        return new DownloadOptions(usePack, useVersion);
+        return new DownloadOptions(usePack && JvmRuntimeSupport.isPack200Supported(), useVersion);
     }
 
     @Override
