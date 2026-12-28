@@ -33,10 +33,9 @@ statement from your version.
 */
 package net.sourceforge.jnlp.util.docprovider.formatters.formatters;
 
-import net.sourceforge.jnlp.runtime.JNLPRuntime;
-
 import java.nio.charset.Charset;
-import java.util.Date;
+import java.text.DateFormat;
+import java.util.Calendar;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
@@ -99,7 +98,7 @@ public class HtmlFormatter extends ReplacingTextFormatter {
                 + "    <meta http-equiv=\"content-type\" content=\"application/xhtml+xml; charset=" + encoding + "\" />\n"
                 + "  </head>\n"
                 + "  <body>\n"
-                + "    <H5  align=\"right\">" + id + ": " + getVersion() + ", " + JNLPRuntime.getLocalisedTimeStamp(new Date()) + "</H5>";
+                + "    <H5  align=\"right\">" + id + ": " + getVersion() + ", " + getHtmlDate(getDocumentationDate()) + "</H5>";
     }
 
     @Override
@@ -190,6 +189,12 @@ public class HtmlFormatter extends ReplacingTextFormatter {
         final String replaceLt = s.replaceAll("<", lT);
         final String gT = "&#62";
         return replaceLt.replaceAll(">", gT);
+    }
+
+    String getHtmlDate(final Calendar c) {
+        final DateFormat formatter = DateFormat.getInstance();
+        formatter.setTimeZone(c.getTimeZone());
+        return formatter.format(c.getTime());
     }
 
     private static String antiSpam(final String address) {
