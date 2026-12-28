@@ -36,6 +36,7 @@ import net.sourceforge.jnlp.cache.ResourceTracker;
 import net.sourceforge.jnlp.cache.UpdatePolicy;
 import net.sourceforge.jnlp.runtime.JNLPClassLoader;
 import net.sourceforge.jnlp.runtime.JNLPRuntime;
+import net.sourceforge.jnlp.runtime.JvmRuntimeSupport;
 import net.sourceforge.jnlp.util.ClasspathMatcher;
 import net.sourceforge.jnlp.util.UrlUtils;
 import net.sourceforge.jnlp.util.logging.OutputController;
@@ -959,7 +960,7 @@ public class JNLPFile {
         boolean usePack = false;
         boolean useVersion = false;
         ResourcesDesc desc = getResources();
-        if (Boolean.valueOf(desc.getPropertiesMap().get("jnlp.packEnabled"))) {
+        if (Boolean.valueOf(desc.getPropertiesMap().get("jnlp.packEnabled")) && JvmRuntimeSupport.isPack200Supported()) {
             usePack = true;
         }
         if (Boolean.valueOf(desc.getPropertiesMap().get("jnlp.versionEnabled"))) {

@@ -17,6 +17,7 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.lang.reflect.InvocationTargetException;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLConnection;
@@ -25,7 +26,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.jar.JarOutputStream;
-import java.util.jar.Pack200;
 import java.util.zip.GZIPInputStream;
 
 import net.sourceforge.jnlp.DownloadOptions;
@@ -33,6 +33,7 @@ import net.sourceforge.jnlp.OptionsDefinitions;
 import net.sourceforge.jnlp.Version;
 import net.sourceforge.jnlp.runtime.Boot;
 import net.sourceforge.jnlp.runtime.JNLPRuntime;
+import net.sourceforge.jnlp.runtime.JvmRuntimeSupport;
 import net.sourceforge.jnlp.security.ConnectionFactory;
 import net.sourceforge.jnlp.security.SecurityDialogs;
 import net.sourceforge.jnlp.security.dialogs.InetSecurity511Panel;
@@ -41,6 +42,9 @@ import net.sourceforge.jnlp.util.UrlUtils;
 import net.sourceforge.jnlp.util.logging.OutputController;
 
 public class ResourceDownloader implements Runnable {
+
+    // servers may send Pack200 files if it is offered, even if they have the normal JAR as well
+    static final String PACK_200_OR_GZIP = JvmRuntimeSupport.isPack200Supported() ? "pack200-gzip, gzip" : "gzip";
 
     private final Resource resource;
     private final Object lock;
@@ -151,7 +155,7 @@ public class ResourceDownloader implements Runnable {
         try {
             resource.setDownloadLocation(location.URL);
             URLConnection connection = ConnectionFactory.getConnectionFactory().openConnection(location.URL); // this won't change so should be okay not-synchronized
-            connection.addRequestProperty("Accept-Encoding", "pack200-gzip, gzip");
+            connection.addRequestProperty("Accept-Encoding", PACK_200_OR_GZIP);
 
             File localFile = null;
             if (resource.getRequestVersion() == resource.getDownloadVersion()) {
@@ -293,7 +297,7 @@ public class ResourceDownloader implements Runnable {
                 URL url = urls.get(i);
                 try {
                     Map<String, String> requestProperties = new HashMap<>();
-                    requestProperties.put("Accept-Encoding", "pack200-gzip, gzip");
+                    requestProperties.put("Accept-Encoding", PACK_200_OR_GZIP);
 
                     UrlRequestResult response = getUrlResponseCodeWithRedirectonResult(url, requestProperties, requestMethod);
                     if (response.result == 511) {
@@ -390,12 +394,17 @@ public class ResourceDownloader implements Runnable {
 
     private URLConnection getDownloadConnection(URL location) throws IOException {
         URLConnection con = ConnectionFactory.getConnectionFactory().openConnection(location);
-        con.addRequestProperty("Accept-Encoding", "pack200-gzip, gzip");
+        con.addRequestProperty("Accept-Encoding", PACK_200_OR_GZIP);
         con.connect();
         return con;
     }
 
     private void downloadPackGzFile(URLConnection connection, URL downloadFrom, URL downloadTo) throws IOException {
+        if (!JvmRuntimeSupport.isPack200Supported()) {
+            String message = "Pack200 is not available, it was removed in Java 14, cannot unpack " + downloadFrom;
+            OutputController.getLogger().log(OutputController.Level.ERROR_ALL, message);
+            throw new IOException(message);
+        }
         if (downloadFrom.equals(downloadTo))
             downloadFrom = new URL(downloadFrom + ".pack.gz");        
         downloadFile(connection, downloadFrom);
@@ -513,11 +522,27 @@ public class ResourceDownloader implements Runnable {
             JarOutputStream outputStream = new JarOutputStream(new FileOutputStream(CacheUtil
                     .getCacheFile(uncompressedLocation, version)));
 
-            Pack200.Unpacker unpacker = Pack200.newUnpacker();
-            unpacker.unpack(inputStream, outputStream);
+            unpack200(inputStream, outputStream);
 
             outputStream.close();
             inputStream.close();
+        }
+    }
+
+    /**
+     * Calls Pack200.newUnpacker().unpack(in, out) by reflection, so that this
+     * class can be compiled without Pack200, which was removed in Java 14.
+     */
+    private static void unpack200(final InputStream in, final JarOutputStream out) throws IOException {
+        try {
+            final Object unpacker = Class.forName("java.util.jar.Pack200").getMethod("newUnpacker").invoke(null);
+            Class.forName("java.util.jar.Pack200$Unpacker")
+                    .getMethod("unpack", InputStream.class, JarOutputStream.class)
+                    .invoke(unpacker, in, out);
+        } catch (InvocationTargetException ex) {
+            throw new IOException("Unpacking with Pack200 failed", ex.getCause());
+        } catch (ReflectiveOperationException ex) {
+            throw new IOException("Pack200 can not be used", ex);
         }
     }
 

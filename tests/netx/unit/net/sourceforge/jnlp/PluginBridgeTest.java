@@ -38,6 +38,7 @@ import net.sourceforge.jnlp.cache.UpdatePolicy;
 import net.sourceforge.jnlp.config.DeploymentConfiguration;
 import net.sourceforge.jnlp.config.PathsAndFiles;
 import net.sourceforge.jnlp.runtime.JNLPRuntime;
+import net.sourceforge.jnlp.runtime.JvmRuntimeSupport;
 import net.sourceforge.jnlp.util.logging.NoStdOutErrTest;
 import net.sourceforge.jnlp.util.replacements.BASE64Encoder;
 
@@ -123,6 +124,15 @@ public class PluginBridgeTest extends NoStdOutErrTest{
         MockJNLPCreator mockCreator = new MockJNLPCreator();
         PluginBridge pb = new PluginBridge(codeBase, null, "", "", 0, 0, params, mockCreator);
         assertEquals(absoluteLocation, mockCreator.getJNLPHref().toExternalForm());
+    }
+
+    @Test
+    public void testPackEnabledOnlyWithPack200() throws MalformedURLException, Exception {
+        URL codeBase = new URL("http://undesired.absolute.codebase.com");
+        PluginParameters params = createValidParamObject();
+        params.put("java_arguments", "-Djnlp.packEnabled=true");
+        PluginBridge pb = new PluginBridge(codeBase, null, "", "", 0, 0, params, new MockJNLPCreator());
+        assertEquals(JvmRuntimeSupport.isPack200Supported(), pb.getDownloadOptions().useExplicitPack());
     }
 
     @Test

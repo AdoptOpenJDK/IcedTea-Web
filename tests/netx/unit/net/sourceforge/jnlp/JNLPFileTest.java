@@ -51,6 +51,7 @@ import org.junit.Test;
 import net.sourceforge.jnlp.JNLPFile.Match;
 import net.sourceforge.jnlp.annotations.Bug;
 import net.sourceforge.jnlp.mock.MockJNLPFile;
+import net.sourceforge.jnlp.runtime.JvmRuntimeSupport;
 import net.sourceforge.jnlp.util.logging.NoStdOutErrTest;
 
 public class JNLPFileTest extends NoStdOutErrTest{
@@ -243,7 +244,7 @@ public class JNLPFileTest extends NoStdOutErrTest{
         JNLPFile jnlpFile = new JNLPFile(is, codeBase, new ParserSettings(false,false,false));
         DownloadOptions downloadOptions = jnlpFile.getDownloadOptions();
 
-        Assert.assertTrue(downloadOptions.useExplicitPack());
+        Assert.assertEquals(JvmRuntimeSupport.isPack200Supported(), downloadOptions.useExplicitPack());
         Assert.assertTrue(downloadOptions.useExplicitVersion());
     }
 
