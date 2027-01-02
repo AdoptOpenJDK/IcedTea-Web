@@ -58,6 +58,7 @@ import javax.swing.event.TreeSelectionEvent;
 import javax.swing.event.TreeSelectionListener;
 import javax.swing.table.DefaultTableModel;
 import javax.swing.tree.DefaultMutableTreeNode;
+import javax.swing.tree.TreePath;
 import javax.swing.tree.TreeSelectionModel;
 import java.awt.BorderLayout;
 import java.awt.Dimension;
@@ -140,6 +141,8 @@ public class CertsInfoPane extends SecurityDialogPanel {
         tree = new JTree(top);
         tree.getSelectionModel().setSelectionMode(TreeSelectionModel.SINGLE_TREE_SELECTION);
         tree.addTreeSelectionListener(new TreeSelectionHandler());
+        // Expand the whole chain
+        tree.makeVisible(new TreePath(currentParent.getPath()));
     }
 
     private DefaultMutableTreeNode createNode(X509Certificate cert) {
@@ -297,20 +300,14 @@ public class CertsInfoPane extends SecurityDialogPanel {
         @Override
         public void actionPerformed(ActionEvent e) {
             Clipboard clipboard = Toolkit.getDefaultToolkit().getSystemClipboard();
-            int certIndex = 0;
             DefaultMutableTreeNode node = (DefaultMutableTreeNode)
                     tree.getLastSelectedPathComponent();
             if (node == null) {
                 return;
             }
-            if (node.isRoot()) {
-                certIndex = 0;
-            }
-            else if (node.isLeaf()) {
-                certIndex = 1;
-            }
 
-            String[][] cert = certsData.get(certIndex);
+            // Every certificate is one level below the one that it signed
+            String[][] cert = certsData.get(node.getLevel());
             int rows = cert.length;
             int cols = cert[0].length;
 
@@ -339,13 +336,9 @@ public class CertsInfoPane extends SecurityDialogPanel {
             if (node == null) {
                 return;
             }
-            if (node.isRoot()) {
-                table.setModel(new DefaultTableModel(certsData.get(0),
-                                        columnNames));
-            } else if (node.isLeaf()) {
-                table.setModel(new DefaultTableModel(certsData.get(1),
-                                        columnNames));
-            }
+            // Every certificate is one level below the one that it signed
+            table.setModel(new DefaultTableModel(certsData.get(node.getLevel()),
+                                    columnNames));
         }
     }
 
