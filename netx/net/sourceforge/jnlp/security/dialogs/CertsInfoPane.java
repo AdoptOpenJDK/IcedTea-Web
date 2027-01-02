@@ -40,7 +40,9 @@ package net.sourceforge.jnlp.security.dialogs;
 import static net.sourceforge.jnlp.runtime.Translator.R;
 
 import java.util.ArrayList;
+import java.util.List;
 import java.security.cert.CertPath;
+import java.security.cert.Certificate;
 import java.security.cert.X509Certificate;
 import java.security.MessageDigest;
 /**
@@ -58,6 +60,7 @@ import java.awt.datatransfer.Clipboard;
 import java.awt.datatransfer.StringSelection;
 import java.lang.reflect.Method;
 import javax.swing.tree.DefaultMutableTreeNode;
+import javax.swing.tree.TreePath;
 import javax.swing.tree.TreeSelectionModel;
 import net.sourceforge.jnlp.security.CertVerifier;
 import net.sourceforge.jnlp.security.SecurityDialog;
@@ -95,34 +98,32 @@ public class CertsInfoPane extends SecurityDialogPanel {
      */
     void buildTree() {
         certPath = parent.getCertVerifier().getCertPath(null);
-        X509Certificate firstCert =
-                        ((X509Certificate) certPath.getCertificates().get(0));
-        String subjectString =
-                        SecurityUtil.getCN(firstCert.getSubjectX500Principal().getName());
-        String issuerString =
-                        SecurityUtil.getCN(firstCert.getIssuerX500Principal().getName());
+        List<? extends Certificate> certificates = certPath.getCertificates();
 
-        DefaultMutableTreeNode top =
-                        new DefaultMutableTreeNode(subjectString
-                                + " (" + issuerString + ")");
-
-        //not self signed
-        if (!firstCert.getSubjectDN().equals(firstCert.getIssuerDN())
-                        && (certPath.getCertificates().size() > 1)) {
-            X509Certificate secondCert =
-                                ((X509Certificate) certPath.getCertificates().get(1));
-            subjectString =
-                                SecurityUtil.getCN(secondCert.getSubjectX500Principal().getName());
-            issuerString =
-                                SecurityUtil.getCN(secondCert.getIssuerX500Principal().getName());
-            top.add(new DefaultMutableTreeNode(subjectString
-                                + " (" + issuerString + ")"));
+        DefaultMutableTreeNode top = createNode((X509Certificate) certificates.get(0));
+        DefaultMutableTreeNode currentParent = top;
+        for (int i = 1; i < certificates.size(); i++) {
+            X509Certificate prevCert = (X509Certificate) certificates.get(i - 1);
+            if (prevCert.getSubjectDN().equals(prevCert.getIssuerDN())) {
+                break; // self signed
+            }
+            DefaultMutableTreeNode child = createNode((X509Certificate) certificates.get(i));
+            currentParent.add(child);
+            currentParent = child;
         }
 
         tree = new JTree(top);
         tree.getSelectionModel().setSelectionMode
                                 (TreeSelectionModel.SINGLE_TREE_SELECTION);
         tree.addTreeSelectionListener(new TreeSelectionHandler());
+        // Expand the whole chain
+        tree.makeVisible(new TreePath(currentParent.getPath()));
+    }
+
+    private DefaultMutableTreeNode createNode(X509Certificate cert) {
+        String subject = SecurityUtil.getCN(cert.getSubjectX500Principal().getName());
+        String issuer = SecurityUtil.getCN(cert.getIssuerX500Principal().getName());
+        return new DefaultMutableTreeNode(subject + " (" + issuer + ")");
     }
 
     /**
@@ -275,20 +276,14 @@ public class CertsInfoPane extends SecurityDialogPanel {
         @Override
         public void actionPerformed(ActionEvent e) {
             Clipboard clipboard = Toolkit.getDefaultToolkit().getSystemClipboard();
-            int certIndex = 0;
             DefaultMutableTreeNode node = (DefaultMutableTreeNode)
                     tree.getLastSelectedPathComponent();
             if (node == null) {
                 return;
             }
-            if (node.isRoot()) {
-                certIndex = 0;
-            }
-            else if (node.isLeaf()) {
-                certIndex = 1;
-            }
 
-            String[][] cert = certsData.get(certIndex);
+            // Every certificate is one level below the one that it signed
+            String[][] cert = certsData.get(node.getLevel());
             int rows = cert.length;
             int cols = cert[0].length;
 
@@ -317,13 +312,9 @@ public class CertsInfoPane extends SecurityDialogPanel {
             if (node == null) {
                 return;
             }
-            if (node.isRoot()) {
-                table.setModel(new DefaultTableModel(certsData.get(0),
-                                        columnNames));
-            } else if (node.isLeaf()) {
-                table.setModel(new DefaultTableModel(certsData.get(1),
-                                        columnNames));
-            }
+            // Every certificate is one level below the one that it signed
+            table.setModel(new DefaultTableModel(certsData.get(node.getLevel()),
+                                    columnNames));
         }
     }
 
