@@ -28,19 +28,19 @@ package net.adoptopenjdk.icedteaweb.testing.tools;
 import net.adoptopenjdk.icedteaweb.JavaSystemProperties;
 import sun.security.x509.AlgorithmId;
 import sun.security.x509.CertificateAlgorithmId;
-import sun.security.x509.CertificateIssuerName;
 import sun.security.x509.CertificateSerialNumber;
-import sun.security.x509.CertificateSubjectName;
 import sun.security.x509.CertificateValidity;
 import sun.security.x509.CertificateVersion;
 import sun.security.x509.X500Name;
 import sun.security.x509.X509CertImpl;
 import sun.security.x509.X509CertInfo;
 
+import java.io.IOException;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.security.CodeSigner;
+import java.security.GeneralSecurityException;
 import java.security.PrivateKey;
 import java.security.Timestamp;
 import java.security.cert.CertPath;
@@ -59,22 +59,22 @@ public class CodeSignerCreator {
      * @param notBefore The date by which the certificate starts being valid. Cannot be null.
      * @param validity  The number of days the certificate is valid after notBefore.
      * @return An X509 certificate setup with properties using the specified parameters.
-     * @throws Exception
+     * @throws IllegalArgumentException if a parameter is null or the validity is negative
      */
     private static X509Certificate createCert(final String dname, final Date notBefore, final int validity)
-            throws Exception {
+            throws IOException, GeneralSecurityException, ReflectiveOperationException {
         final int keysize = 2048;
         final String keyAlgName = "RSA";
         final String sigAlgName = "SHA1withRSA";
 
         if (dname == null) {
-            throw new Exception("Required DN is null. Please specify cert Domain Name via dname");
+            throw new IllegalArgumentException("Required DN is null. Please specify cert Domain Name via dname");
         }
         if (notBefore == null) {
-            throw new Exception("Required start date is null. Please specify the date at which the cert is valid via notBefore");
+            throw new IllegalArgumentException("Required start date is null. Please specify the date at which the cert is valid via notBefore");
         }
         if (validity < 0) {
-            throw new Exception("Required validity is negative. Please specify the number of days for which the cert is valid after the start date.");
+            throw new IllegalArgumentException("Required validity is negative. Please specify the number of days for which the cert is valid after the start date.");
         }
 
         // KeyTool#doGenKeyPair
@@ -88,44 +88,71 @@ public class CodeSignerCreator {
         // KeyTool#doSelfCert
         final byte[] encoded = oldCert.getEncoded();
         final X509CertImpl certImpl = new X509CertImpl(encoded);
-        final X509CertInfo certInfo = (X509CertInfo) certImpl.get(X509CertImpl.NAME
-                + "." + X509CertImpl.INFO);
+        final X509CertInfo certInfo = getCertInfo(certImpl);
 
         final Date notAfter = new Date(notBefore.getTime() + validity * 1000L * 24L * 60L * 60L);
 
         final CertificateValidity interval = new CertificateValidity(notBefore,
                 notAfter);
 
-        certInfo.set(X509CertInfo.VALIDITY, interval);
-        certInfo.set(X509CertInfo.SERIAL_NUMBER, new CertificateSerialNumber(
+        setCertInfo(certInfo, X509CertInfo.VALIDITY, "setValidity", interval);
+        setCertInfo(certInfo, X509CertInfo.SERIAL_NUMBER, "setSerialNumber", new CertificateSerialNumber(
                 new java.util.Random().nextInt() & 0x7fffffff));
-        certInfo.set(X509CertInfo.SUBJECT + "." + CertificateSubjectName.DN_NAME, x500Name);
-        certInfo.set(X509CertInfo.ISSUER + "." + CertificateIssuerName.DN_NAME, x500Name);
+        setCertInfo(certInfo, X509CertInfo.SUBJECT, "setSubject", x500Name);
+        setCertInfo(certInfo, X509CertInfo.ISSUER, "setIssuer", x500Name);
 
         // The inner and outer signature algorithms have to match.
         // The way we achieve that is really ugly, but there seems to be no
         // other solution: We first sign the cert, then retrieve the
         // outer sigalg and use it to set the inner sigalg
-        final X509CertImpl newCert = new X509CertImpl(certInfo);
-        newCert.sign(privKey, sigAlgName);
-        final AlgorithmId sigAlgid = (AlgorithmId) newCert.get(X509CertImpl.SIG_ALG);
-        certInfo.set(CertificateAlgorithmId.NAME + "." + CertificateAlgorithmId.ALGORITHM, sigAlgid);
+        final X509CertImpl newCert = signCert(certInfo, privKey, sigAlgName);
+        final AlgorithmId sigAlgid = AlgorithmId.get(newCert.getSigAlgName());
+        setCertInfo(certInfo, X509CertInfo.ALGORITHM_ID, "setAlgorithmId", new CertificateAlgorithmId(sigAlgid));
 
-        certInfo.set(X509CertInfo.VERSION, new CertificateVersion(CertificateVersion.V3));
+        setCertInfo(certInfo, X509CertInfo.VERSION, "setVersion", new CertificateVersion(CertificateVersion.V3));
 
         // FIXME Figure out extensions
-//        CertificateExtensions ext = createV3Extensions(
-//                null,
-//                (CertificateExtensions)certInfo.get(X509CertInfo.EXTENSIONS),
-//                v3ext,
-//                oldCert.getPublicKey(),
-//                null);
-//        certInfo.set(X509CertInfo.EXTENSIONS, ext);
 
-        final X509CertImpl finalCert = new X509CertImpl(certInfo);
-        finalCert.sign(privKey, sigAlgName);
+        return signCert(certInfo, privKey, sigAlgName);
+    }
 
-        return finalCert;
+    // The methods of X509CertImpl and X509CertInfo differ between Java 17 and 21.
+    // Use reflection to call the ones of the running Java.
+
+    private static X509CertInfo getCertInfo(final X509CertImpl cert) throws ReflectiveOperationException {
+        if (hasMethod(X509CertImpl.class, "getInfo")) {
+            return (X509CertInfo) X509CertImpl.class.getMethod("getInfo").invoke(cert);
+        }
+        return (X509CertInfo) X509CertImpl.class.getMethod("get", String.class).invoke(cert, "x509.info");
+    }
+
+    private static void setCertInfo(final X509CertInfo certInfo, final String name, final String setter, final Object value)
+            throws ReflectiveOperationException {
+        if (hasMethod(X509CertInfo.class, setter, value.getClass())) {
+            X509CertInfo.class.getMethod(setter, value.getClass()).invoke(certInfo, value);
+        } else {
+            X509CertInfo.class.getMethod("set", String.class, Object.class).invoke(certInfo, name, value);
+        }
+    }
+
+    private static X509CertImpl signCert(final X509CertInfo certInfo, final PrivateKey privKey, final String sigAlgName)
+            throws ReflectiveOperationException {
+        if (hasMethod(X509CertImpl.class, "newSigned", X509CertInfo.class, PrivateKey.class, String.class)) {
+            return (X509CertImpl) X509CertImpl.class.getMethod("newSigned", X509CertInfo.class, PrivateKey.class, String.class)
+                    .invoke(null, certInfo, privKey, sigAlgName);
+        }
+        final X509CertImpl cert = X509CertImpl.class.getConstructor(X509CertInfo.class).newInstance(certInfo);
+        X509CertImpl.class.getMethod("sign", PrivateKey.class, String.class).invoke(cert, privKey, sigAlgName);
+        return cert;
+    }
+
+    private static boolean hasMethod(final Class<?> klass, final String name, final Class<?>... parameterTypes) {
+        try {
+            klass.getMethod(name, parameterTypes);
+            return true;
+        } catch (final NoSuchMethodException e) {
+            return false;
+        }
     }
 
     /**
@@ -137,7 +164,7 @@ public class CodeSignerCreator {
      * @return A code signer with the properties passed through its parameters.
      */
     public static CodeSigner getOneCodeSigner(final String domainName, final Date notBefore, final int validity)
-            throws Exception {
+            throws IOException, GeneralSecurityException, ReflectiveOperationException {
         final X509Certificate jarEntryCert = createCert(domainName, notBefore, validity);
 
         final ArrayList<X509Certificate> certs = new ArrayList<>(1);
@@ -161,12 +188,10 @@ public class CodeSignerCreator {
 
         public KeyPair(final String keyAlgName, final String sigAlgName, final int keySize) {
             try {
-                // keyPair = new CertAndKeyGen(keyAlgName, sigAlgName);
                 final Class<?> certAndKeyGenClass = Class.forName(getCertAndKeyGenClass());
                 final Constructor<?> constructor = certAndKeyGenClass.getDeclaredConstructor(String.class, String.class);
                 keyPair = constructor.newInstance(keyAlgName, sigAlgName);
 
-                // keyPair.generate(keySize);
                 final Method generate = certAndKeyGenClass.getMethod("generate", int.class);
                 generate.invoke(keyPair, keySize);
             } catch (final ClassNotFoundException | NoSuchMethodException | SecurityException | InstantiationException |
@@ -177,7 +202,6 @@ public class CodeSignerCreator {
 
         public PrivateKey getPrivateKey() {
             try {
-                // return keyPair.getPrivateKey();
                 final Class<?> klass = keyPair.getClass();
                 final Method method = klass.getMethod("getPrivateKey");
                 return (PrivateKey) method.invoke(keyPair);
@@ -188,12 +212,11 @@ public class CodeSignerCreator {
 
         public X509Certificate getSelfCertificate(final X500Name name, final Date notBefore, final long validityInDays) {
             try {
-                // return keyPair.getSelfCertificate(name, notBefore, validityInDays * 24L * 60L * 60L);
                 final Class<?> klass = keyPair.getClass();
                 final Method method = klass.getMethod("getSelfCertificate", X500Name.class, Date.class, long.class);
                 return (X509Certificate) method.invoke(keyPair, name, notBefore, validityInDays * 24L * 60L * 60L);
             } catch (final InvocationTargetException ite) {
-                throw new RuntimeException(ite.getCause());
+                throw new IllegalStateException(ite.getCause());
             } catch (final NoSuchMethodException | IllegalAccessException | IllegalArgumentException error) {
                 throw new AssertionError(error);
             }
@@ -204,7 +227,7 @@ public class CodeSignerCreator {
             if (javaVersion.startsWith("1.7")) {
                 return "sun.security.x509.CertAndKeyGen";
             } else if (javaVersion.startsWith("1.8") ||
-                       javaVersion.matches("^(9|1[0-3])\\..*")) {
+                       javaVersion.matches("^(9|[1-9]\\d).*")) {
                 return "sun.security.tools.keytool.CertAndKeyGen";
             } else {
                 throw new AssertionError("Unrecognized Java Version");
