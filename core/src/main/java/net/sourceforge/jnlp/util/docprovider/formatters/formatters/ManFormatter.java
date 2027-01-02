@@ -37,10 +37,8 @@ package net.sourceforge.jnlp.util.docprovider.formatters.formatters;
 import net.sourceforge.jnlp.util.docprovider.TextsProvider;
 
 import java.nio.charset.Charset;
-import java.text.Format;
 import java.text.SimpleDateFormat;
 import java.util.Calendar;
-import java.util.Date;
 
 public class ManFormatter extends ReplacingTextFormatter {
 
@@ -100,7 +98,7 @@ public class ManFormatter extends ReplacingTextFormatter {
 
     @Override
     public String getHeaders(String id, Charset encoding) {
-        return ".TH " + id + " 1 \"" + getManPageDate() + "\"" + " \"" + TextsProvider.ITW + " " + getVersion() + "\"" + PlainTextFormatter.getLineSeparator();
+        return ".TH " + id + " 1 \"" + getManPageDate(getDocumentationDate()) + "\"" + " \"" + TextsProvider.ITW + " " + getVersion() + "\"" + PlainTextFormatter.getLineSeparator();
     }
 
     @Override
@@ -108,14 +106,12 @@ public class ManFormatter extends ReplacingTextFormatter {
         return "";
     }
 
-    private String getManPageDate() {
-        final Date now = new Date();
-        final Calendar c = Calendar.getInstance();
-        c.setTime(now);
+    String getManPageDate(final Calendar c) {
         final int day = c.get(Calendar.DAY_OF_MONTH);
         final int year = c.get(Calendar.YEAR);
-        final Format formatter = new SimpleDateFormat("MMM");
-        final String month = formatter.format(now);
+        final SimpleDateFormat formatter = new SimpleDateFormat("MMM");
+        formatter.setTimeZone(c.getTimeZone());
+        final String month = formatter.format(c.getTime());
         return day + " " + month + " " + year;
     }
 

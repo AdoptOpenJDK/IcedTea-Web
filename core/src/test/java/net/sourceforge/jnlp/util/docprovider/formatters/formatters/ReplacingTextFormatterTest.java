@@ -37,6 +37,8 @@ import org.junit.Assert;
 import org.junit.Test;
 
 import java.nio.charset.Charset;
+import java.util.Calendar;
+import java.util.TimeZone;
 
 public class ReplacingTextFormatterTest {
 
@@ -159,5 +161,40 @@ public class ReplacingTextFormatterTest {
         Assert.assertFalse(s.contains("CLOSE"));
         Assert.assertTrue(s.contains("OPEN"));
     }   
+
+    @Test
+    public void sourceDateEpochDoesNotDependOnTimeZone() {
+        final TimeZone backup = TimeZone.getDefault();
+        try {
+            TimeZone.setDefault(TimeZone.getTimeZone("UTC"));
+            final Calendar expected = Calendar.getInstance();
+            expected.setTimeInMillis(1287446400000L); // 2010-10-19 00:00:00 UTC
+            final String expectedHtmlDate = new HtmlFormatter().getHtmlDate(expected);
+            final String expectedManDate = new ManFormatter().getManPageDate(expected);
+
+            // still the previous day in this time zone
+            TimeZone.setDefault(TimeZone.getTimeZone("America/New_York"));
+            final Calendar c = ReplacingTextFormatter.getDocumentationDate("1287446400");
+            Assert.assertEquals(19, c.get(Calendar.DAY_OF_MONTH));
+            Assert.assertEquals(expectedManDate, new ManFormatter().getManPageDate(c));
+            Assert.assertEquals(expectedHtmlDate, new HtmlFormatter().getHtmlDate(c));
+        } finally {
+            TimeZone.setDefault(backup);
+        }
+    }
+
+    @Test
+    public void currentTimeWithoutSourceDateEpoch() {
+        final long before = System.currentTimeMillis();
+        final Calendar c = ReplacingTextFormatter.getDocumentationDate(null);
+        final long after = System.currentTimeMillis();
+        Assert.assertTrue(before <= c.getTimeInMillis() && c.getTimeInMillis() <= after);
+        Assert.assertEquals(TimeZone.getDefault(), c.getTimeZone());
+    }
+
+    @Test(expected = NumberFormatException.class)
+    public void malformedSourceDateEpoch() {
+        ReplacingTextFormatter.getDocumentationDate("2010-10-19");
+    }
 
 }
