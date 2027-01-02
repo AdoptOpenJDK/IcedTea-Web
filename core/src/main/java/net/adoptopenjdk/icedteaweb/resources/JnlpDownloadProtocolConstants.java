@@ -1,5 +1,7 @@
 package net.adoptopenjdk.icedteaweb.resources;
 
+import net.sourceforge.jnlp.runtime.JvmRuntimeSupport;
+
 /**
  * ...
  */
@@ -14,7 +16,8 @@ public interface JnlpDownloadProtocolConstants {
     String ERROR_MIME_TYPE = "application/x-java-jnlp-error";
     String JAR_DIFF_MIME_TYPE = "application/x-java-archive-dif";
 
-    String PACK_200_OR_GZIP = "pack200-gzip, gzip";
+    // servers may send Pack200 files if it is offered, even if they have the normal JAR as well
+    String PACK_200_OR_GZIP = JvmRuntimeSupport.isPack200Supported() ? "pack200-gzip, gzip" : "gzip";
     String INVALID_HTTP_RESPONSE = "Invalid Http response";
 
     String VERSION_ID_QUERY_PARAM = "version-id";

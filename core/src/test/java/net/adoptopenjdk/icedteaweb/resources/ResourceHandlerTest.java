@@ -7,6 +7,7 @@ import net.jcip.annotations.NotThreadSafe;
 import net.sourceforge.jnlp.DownloadOptions;
 import net.sourceforge.jnlp.config.PathsAndFiles;
 import net.sourceforge.jnlp.runtime.JNLPRuntime;
+import net.sourceforge.jnlp.runtime.JvmRuntimeSupport;
 import net.sourceforge.jnlp.util.JarFile;
 import net.sourceforge.jnlp.util.logging.NoStdOutErrTest;
 import net.sourceforge.jnlp.util.logging.OutputController;
@@ -22,13 +23,13 @@ import org.junit.rules.TemporaryFolder;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.OutputStream;
 import java.net.URL;
 import java.nio.file.Files;
 import java.util.concurrent.ExecutorService;
 import java.util.jar.Attributes;
 import java.util.jar.JarOutputStream;
 import java.util.jar.Manifest;
-import java.util.jar.Pack200;
 import java.util.zip.GZIPOutputStream;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
@@ -37,6 +38,7 @@ import static net.adoptopenjdk.icedteaweb.resources.ResourceStatus.ERROR;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assume.assumeTrue;
 
 @NotThreadSafe
 public class ResourceHandlerTest extends NoStdOutErrTest {
@@ -230,6 +232,7 @@ public class ResourceHandlerTest extends NoStdOutErrTest {
     }
 
     private void setupPackGzFile(String fileName) throws Exception {
+        assumeTrue("Pack200 was removed in Java 14", JvmRuntimeSupport.isPack200Supported());
         final File downloadDir = downloadServer.getDir();
 
         final File jar = new File(downloadDir, fileName + ".jar");
@@ -242,8 +245,10 @@ public class ResourceHandlerTest extends NoStdOutErrTest {
 
         final JarFile jarFile = new JarFile(jar.getAbsolutePath());
         final FileOutputStream fos = new FileOutputStream(pack);
-        final Pack200.Packer p = Pack200.newPacker();
-        p.pack(jarFile.getNative(), fos);
+        final Object packer = Class.forName("java.util.jar.Pack200").getMethod("newPacker").invoke(null);
+        Class.forName("java.util.jar.Pack200$Packer")
+                .getMethod("pack", java.util.jar.JarFile.class, OutputStream.class)
+                .invoke(packer, jarFile.getNative(), fos);
         fos.close();
 
         final File packgz = new File(downloadDir, fileName + ".jar.pack.gz");
